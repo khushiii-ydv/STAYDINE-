@@ -18,6 +18,9 @@ import { InvoiceDetails } from './pages/billing/InvoiceDetails.jsx';
 import { PaymentHistory } from './pages/billing/PaymentHistory.jsx';
 import { RoomGrid } from './pages/rooms/RoomGrid.jsx';
 import { RoomDetails } from './pages/rooms/RoomDetails.jsx';
+import { CheckIn } from './pages/rooms/CheckIn.jsx';
+import { RoomService } from './pages/rooms/RoomService.jsx';
+import { CheckOut } from './pages/rooms/CheckOut.jsx';
 import { BookingManagement } from './pages/rooms/BookingManagement.jsx';
 import { GuestList } from './pages/guests/GuestList.jsx';
 import { GuestDetails } from './pages/guests/GuestDetails.jsx';
@@ -108,6 +111,30 @@ function App() {
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
                   <RoomGrid />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rooms/check-in"
+              element={
+                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                  <CheckIn />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rooms/room-service"
+              element={
+                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                  <RoomService />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rooms/check-out/:stayId"
+              element={
+                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                  <CheckOut />
                 </ProtectedRoute>
               }
             />

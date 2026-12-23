@@ -6,6 +6,7 @@ import {
   ChefHat,
   BookOpen,
   BedDouble,
+  ConciergeBell,
   CalendarCheck,
   Users,
   Receipt,
@@ -70,6 +71,12 @@ export const NAVIGATION_SECTIONS = [
         path: '/rooms',
         icon: BedDouble,
         roles: MANAGEMENT_ROLES,
+      },
+      {
+        title: 'Room Service',
+        path: '/rooms/room-service',
+        icon: ConciergeBell,
+        roles: RESTAURANT_ROLES,
       },
       {
         title: 'Bookings',
