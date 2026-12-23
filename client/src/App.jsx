@@ -4,6 +4,12 @@ import { ProtectedRoute } from './components/common/ProtectedRoute.jsx';
 import { DashboardLayout } from './layouts/DashboardLayout.jsx';
 import { Login } from './pages/auth/Login.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
+import { Tables } from './pages/restaurant/Tables.jsx';
+import { TableDetails } from './pages/restaurant/TableDetails.jsx';
+import { MenuManagement } from './pages/restaurant/MenuManagement.jsx';
+import { OrderManagement } from './pages/restaurant/OrderManagement.jsx';
+import { KitchenDisplay } from './pages/restaurant/KitchenDisplay.jsx';
+import { TableConfiguration } from './pages/admin/TableConfiguration.jsx';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
@@ -30,11 +36,15 @@ function App() {
               path="/restaurant/tables"
               element={
                 <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
-                  <ModulePlaceholder
-                    title="Restaurant Tables"
-                    phase="Phase 3"
-                    description="Visual floor map (T1–T15), live table status controls, reservations, and dining session management will be built in Phase 3."
-                  />
+                  <Tables />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/restaurant/tables/:id"
+              element={
+                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                  <TableDetails />
                 </ProtectedRoute>
               }
             />
@@ -42,11 +52,7 @@ function App() {
               path="/restaurant/orders"
               element={
                 <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
-                  <ModulePlaceholder
-                    title="Order Management"
-                    phase="Phase 3"
-                    description="Multi-order dining sessions, category browsing, search, quantity adjustments, kitchen instructions, and price snapshots will be built in Phase 3."
-                  />
+                  <OrderManagement />
                 </ProtectedRoute>
               }
             />
@@ -54,11 +60,7 @@ function App() {
               path="/restaurant/kitchen"
               element={
                 <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
-                  <ModulePlaceholder
-                    title="Kitchen Display System"
-                    phase="Phase 3"
-                    description="Real-time Kitchen Order Tickets (KOT) with Pending, Preparing, Ready, Served, and Cancelled workflows powered by Socket.IO will be built in Phase 3."
-                  />
+                  <KitchenDisplay />
                 </ProtectedRoute>
               }
             />
@@ -66,11 +68,15 @@ function App() {
               path="/restaurant/menu"
               element={
                 <ProtectedRoute allowedRoles={ADMIN_ONLY}>
-                  <ModulePlaceholder
-                    title="Menu Management"
-                    phase="Phase 3"
-                    description="Admin management for menu categories, food items, pricing, availability toggles, and stock control will be built in Phase 3."
-                  />
+                  <MenuManagement />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/tables"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                  <TableConfiguration />
                 </ProtectedRoute>
               }
             />

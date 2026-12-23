@@ -6,6 +6,9 @@ import { ROLE_LABELS } from '../../utils/roles.js';
 import { NAVIGATION_SECTIONS } from '../../utils/navigation.js';
 
 const getPageTitle = (pathname) => {
+  if (/^\/restaurant\/tables\/[^/]+/.test(pathname)) return 'Dining Session & Orders';
+  if (pathname === '/admin/tables') return 'Table Configuration';
+
   for (const section of NAVIGATION_SECTIONS) {
     for (const item of section.items) {
       if (pathname === item.path || pathname.startsWith(`${item.path}/`)) {
