@@ -23,3 +23,8 @@ export const initSocket = (httpServer) => {
 };
 
 export const getIO = () => ioInstance;
+
+export const emitEvent = (eventName, payload) => {
+  if (!ioInstance) return;
+  ioInstance.emit(eventName, payload);
+};

@@ -8,6 +8,10 @@ import { prisma } from './config/database.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 import { sendSuccess } from './utils/apiResponse.js';
 import authRoutes from './routes/authRoutes.js';
+import tableRoutes from './routes/tableRoutes.js';
+import menuRoutes from './routes/menuRoutes.js';
+import orderRoutes from './routes/orderRoutes.js';
+import kotRoutes from './routes/kotRoutes.js';
 
 const app = express();
 
@@ -44,6 +48,10 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/tables', tableRoutes);
+app.use('/api/menu', menuRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/kot', kotRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
