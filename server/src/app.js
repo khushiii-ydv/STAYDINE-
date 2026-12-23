@@ -16,6 +16,9 @@ import settingsRoutes from './routes/settingsRoutes.js';
 import billingRoutes from './routes/billingRoutes.js';
 import invoiceRoutes from './routes/invoiceRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
+import roomRoutes from './routes/roomRoutes.js';
+import guestRoutes from './routes/guestRoutes.js';
+import bookingRoutes from './routes/bookingRoutes.js';
 
 const app = express();
 
@@ -60,6 +63,9 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/rooms', roomRoutes);
+app.use('/api/guests', guestRoutes);
+app.use('/api/bookings', bookingRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
