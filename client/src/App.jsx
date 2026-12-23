@@ -24,6 +24,7 @@ import { CheckOut } from './pages/rooms/CheckOut.jsx';
 import { BookingManagement } from './pages/rooms/BookingManagement.jsx';
 import { GuestList } from './pages/guests/GuestList.jsx';
 import { GuestDetails } from './pages/guests/GuestDetails.jsx';
+import { Reports } from './pages/reports/Reports.jsx';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
@@ -210,11 +211,7 @@ function App() {
               path="/reports"
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
-                  <ModulePlaceholder
-                    title="Reports & Analytics"
-                    phase="Phase 7"
-                    description="Database-backed Recharts reports separating dine-in, room-service, and lodging revenue with occupancy and booking trends."
-                  />
+                  <Reports />
                 </ProtectedRoute>
               }
             />
