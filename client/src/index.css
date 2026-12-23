@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-background: #FFFBF5;
+  --color-primary: #C66B4E;
+  --color-primary-hover: #A9533B;
+  --color-sidebar: #49352B;
+  --color-surface: #EADFD2;
+  --color-success: #527A62;
+  --color-text: #49352B;
+  --color-border: #DED0C1;
+
+  /* RGB channels for Tailwind opacity modifiers (e.g. bg-beige/60) */
+  --color-background-rgb: 255 251 245;
+  --color-primary-rgb: 198 107 78;
+  --color-primary-hover-rgb: 169 83 59;
+  --color-sidebar-rgb: 73 53 43;
+  --color-surface-rgb: 234 223 210;
+  --color-success-rgb: 82 122 98;
+  --color-border-rgb: 222 208 193;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-background);
+    color: var(--color-text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    color: var(--color-text);
+  }
+}
+
+@layer components {
+  .sd-card {
+    @apply bg-white border border-beige-border rounded-2xl shadow-soft;
+  }
+
+  .sd-panel {
+    @apply bg-beige/60 border border-beige-border rounded-xl;
+  }
+
+  .sd-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-terracotta px-4 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-terracotta-hover disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .sd-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-beige-border bg-white px-4 py-2.5 text-sm font-medium text-espresso transition-colors hover:bg-beige/60 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .sd-input {
+    @apply w-full rounded-xl border border-beige-border bg-white px-3.5 py-2.5 text-sm text-espresso placeholder:text-espresso-light focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/20;
+  }
+}
