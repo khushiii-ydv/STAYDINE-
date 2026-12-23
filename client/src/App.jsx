@@ -10,11 +10,17 @@ import { MenuManagement } from './pages/restaurant/MenuManagement.jsx';
 import { OrderManagement } from './pages/restaurant/OrderManagement.jsx';
 import { KitchenDisplay } from './pages/restaurant/KitchenDisplay.jsx';
 import { TableConfiguration } from './pages/admin/TableConfiguration.jsx';
+import { RoomConfiguration } from './pages/admin/RoomConfiguration.jsx';
 import { Settings } from './pages/admin/Settings.jsx';
 import { RestaurantBilling } from './pages/billing/RestaurantBilling.jsx';
 import { InvoiceList } from './pages/billing/InvoiceList.jsx';
 import { InvoiceDetails } from './pages/billing/InvoiceDetails.jsx';
 import { PaymentHistory } from './pages/billing/PaymentHistory.jsx';
+import { RoomGrid } from './pages/rooms/RoomGrid.jsx';
+import { RoomDetails } from './pages/rooms/RoomDetails.jsx';
+import { BookingManagement } from './pages/rooms/BookingManagement.jsx';
+import { GuestList } from './pages/guests/GuestList.jsx';
+import { GuestDetails } from './pages/guests/GuestDetails.jsx';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
@@ -101,11 +107,23 @@ function App() {
               path="/rooms"
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
-                  <ModulePlaceholder
-                    title="Rooms Management"
-                    phase="Phase 5"
-                    description="Visual room grid grouped by floor and category (Standard, Deluxe, Suite) with status filtering and room configuration will be built in Phase 5."
-                  />
+                  <RoomGrid />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rooms/:id"
+              element={
+                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                  <RoomDetails />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/rooms"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                  <RoomConfiguration />
                 </ProtectedRoute>
               }
             />
@@ -113,11 +131,7 @@ function App() {
               path="/bookings"
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
-                  <ModulePlaceholder
-                    title="Booking Management"
-                    phase="Phase 5"
-                    description="Conflict-free room bookings, walk-in support, availability checks, and check-in/check-out scheduling will be built in Phase 5 & Phase 6."
-                  />
+                  <BookingManagement />
                 </ProtectedRoute>
               }
             />
@@ -125,11 +139,15 @@ function App() {
               path="/guests"
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
-                  <ModulePlaceholder
-                    title="Guest Directory"
-                    phase="Phase 5"
-                    description="Guest registration, search, profile management, and complete booking and stay history will be built in Phase 5."
-                  />
+                  <GuestList />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/guests/:id"
+              element={
+                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                  <GuestDetails />
                 </ProtectedRoute>
               }
             />
