@@ -1,0 +1,619 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  RECEPTIONIST
+  WAITER
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  NEEDS_CLEANING
+}
+
+enum TableReservationStatus {
+  RESERVED
+  SEATED
+  CANCELLED
+  NO_SHOW
+}
+
+enum DiningSessionStatus {
+  OPEN
+  BILLED
+  CLOSED
+  CANCELLED
+}
+
+enum OrderType {
+  DINE_IN
+  ROOM_SERVICE
+}
+
+enum OrderStatus {
+  OPEN
+  CONFIRMED
+  IN_KITCHEN
+  SERVED
+  BILLED
+  CANCELLED
+}
+
+enum KotStatus {
+  PENDING
+  PREPARING
+  READY
+  SERVED
+  CANCELLED
+}
+
+enum RoomCategory {
+  STANDARD
+  DELUXE
+  SUITE
+}
+
+enum RoomStatus {
+  VACANT
+  OCCUPIED
+  RESERVED
+  HOUSEKEEPING
+  MAINTENANCE
+}
+
+enum IdProofType {
+  AADHAAR
+  PASSPORT
+  DRIVING_LICENSE
+  VOTER_ID
+  PAN_CARD
+  OTHER
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum StayStatus {
+  ACTIVE
+  CHECKED_OUT
+  CANCELLED
+}
+
+enum InvoiceType {
+  RESTAURANT
+  LODGING
+  CONSOLIDATED
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+enum RevenueCategory {
+  DINE_IN
+  ROOM_SERVICE
+  LODGING
+  OTHER
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  OTHER
+}
+
+enum PaymentStatus {
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum TaxAppliesTo {
+  ALL
+  RESTAURANT
+  LODGING
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  fullName     String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  openedSessions   DiningSession[]      @relation("SessionOpenedBy")
+  closedSessions   DiningSession[]      @relation("SessionClosedBy")
+  createdOrders    RestaurantOrder[]    @relation("OrderCreatedBy")
+  createdKots      KitchenOrderTicket[] @relation("KotCreatedBy")
+  updatedKots      KitchenOrderTicket[] @relation("KotUpdatedBy")
+  createdBookings  Booking[]            @relation("BookingCreatedBy")
+  checkedInStays   GuestStay[]          @relation("StayCheckedInBy")
+  checkedOutStays  GuestStay[]          @relation("StayCheckedOutBy")
+  addedRoomCharges RoomCharge[]         @relation("RoomChargeAddedBy")
+  issuedInvoices   Invoice[]            @relation("InvoiceIssuedBy")
+  receivedPayments Payment[]            @relation("PaymentReceivedBy")
+  reservations     TableReservation[]   @relation("ReservationCreatedBy")
+  auditLogs        AuditLog[]
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model RestaurantTable {
+  id          String      @id @default(cuid())
+  tableNumber String      @unique
+  capacity    Int
+  section     String      @default("Main Dining")
+  positionX   Int         @default(0)
+  positionY   Int         @default(0)
+  status      TableStatus @default(AVAILABLE)
+  isActive    Boolean     @default(true)
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  sessions     DiningSession[]
+  reservations TableReservation[]
+
+  @@index([status, isActive])
+  @@map("restaurant_tables")
+}
+
+model TableReservation {
+  id              String                 @id @default(cuid())
+  tableId         String
+  guestName       String
+  phone           String
+  partySize       Int
+  reservedFor     DateTime
+  durationMinutes Int                    @default(90)
+  status          TableReservationStatus @default(RESERVED)
+  notes           String?
+  createdById     String
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  table     RestaurantTable @relation(fields: [tableId], references: [id])
+  createdBy User            @relation("ReservationCreatedBy", fields: [createdById], references: [id])
+
+  @@index([tableId, reservedFor, status])
+  @@map("table_reservations")
+}
+
+model DiningSession {
+  id          String              @id @default(cuid())
+  tableId     String
+  openedById  String
+  closedById  String?
+  status      DiningSessionStatus @default(OPEN)
+  guestCount  Int                 @default(1)
+  notes       String?
+  startedAt   DateTime            @default(now())
+  endedAt     DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  table    RestaurantTable   @relation(fields: [tableId], references: [id])
+  openedBy User              @relation("SessionOpenedBy", fields: [openedById], references: [id])
+  closedBy User?             @relation("SessionClosedBy", fields: [closedById], references: [id])
+  orders   RestaurantOrder[]
+  invoice  Invoice?
+
+  @@index([tableId, status])
+  @@index([startedAt])
+  @@map("dining_sessions")
+}
+
+model MenuCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items MenuItem[]
+
+  @@index([isActive, sortOrder])
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id          String   @id @default(cuid())
+  categoryId  String
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  isAvailable Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  isVeg       Boolean  @default(true)
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   MenuCategory @relation(fields: [categoryId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([categoryId, isActive, isAvailable])
+  @@index([name])
+  @@map("menu_items")
+}
+
+model RestaurantOrder {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  type            OrderType   @default(DINE_IN)
+  diningSessionId String?
+  guestStayId     String?
+  createdById     String
+  status          OrderStatus @default(OPEN)
+  notes           String?
+  subtotal        Decimal     @default(0) @db.Decimal(12, 2)
+  idempotencyKey  String?     @unique
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  diningSession DiningSession?       @relation(fields: [diningSessionId], references: [id])
+  guestStay     GuestStay?           @relation(fields: [guestStayId], references: [id])
+  createdBy     User                 @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  items         OrderItem[]
+  kots          KitchenOrderTicket[]
+
+  @@index([diningSessionId, status])
+  @@index([guestStayId, status])
+  @@index([type, createdAt])
+  @@map("restaurant_orders")
+}
+
+model OrderItem {
+  id                String   @id @default(cuid())
+  orderId           String
+  menuItemId        String?
+  itemNameSnapshot  String
+  unitPriceSnapshot Decimal  @db.Decimal(10, 2)
+  quantity          Int
+  lineTotal         Decimal  @db.Decimal(12, 2)
+  notes             String?
+  isSentToKitchen   Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  order    RestaurantOrder          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem?                @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  kotItems KitchenOrderTicketItem[]
+
+  @@index([orderId])
+  @@index([menuItemId])
+  @@map("order_items")
+}
+
+model KitchenOrderTicket {
+  id                  String    @id @default(cuid())
+  kotNumber           String    @unique
+  orderId             String
+  orderType           OrderType
+  tableNumberSnapshot String?
+  roomNumberSnapshot  String?
+  status              KotStatus @default(PENDING)
+  instructions        String?
+  idempotencyKey      String?   @unique
+  createdById         String
+  updatedById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  order     RestaurantOrder          @relation(fields: [orderId], references: [id])
+  createdBy User                     @relation("KotCreatedBy", fields: [createdById], references: [id])
+  updatedBy User?                    @relation("KotUpdatedBy", fields: [updatedById], references: [id])
+  items     KitchenOrderTicketItem[]
+
+  @@index([status, createdAt])
+  @@index([orderId])
+  @@map("kitchen_order_tickets")
+}
+
+model KitchenOrderTicketItem {
+  id               String  @id @default(cuid())
+  kotId            String
+  orderItemId      String?
+  itemNameSnapshot String
+  quantity         Int
+  notes            String?
+
+  kot       KitchenOrderTicket @relation(fields: [kotId], references: [id], onDelete: Cascade)
+  orderItem OrderItem?         @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+
+  @@index([kotId])
+  @@map("kitchen_order_ticket_items")
+}
+
+model Room {
+  id            String       @id @default(cuid())
+  roomNumber    String       @unique
+  floor         Int
+  category      RoomCategory
+  capacity      Int
+  nightlyTariff Decimal      @db.Decimal(10, 2)
+  description   String?
+  status        RoomStatus   @default(VACANT)
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  bookings Booking[]
+  stays    GuestStay[]
+
+  @@index([floor, category, status])
+  @@index([isActive])
+  @@map("rooms")
+}
+
+model Guest {
+  id            String      @id @default(cuid())
+  fullName      String
+  phone         String
+  email         String?
+  idProofType   IdProofType
+  idProofNumber String
+  address       String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  bookings Booking[]
+  stays    GuestStay[]
+  invoices Invoice[]
+
+  @@index([phone])
+  @@index([fullName])
+  @@unique([idProofType, idProofNumber])
+  @@map("guests")
+}
+
+model Booking {
+  id                String        @id @default(cuid())
+  bookingNumber     String        @unique
+  guestId           String
+  roomId            String?
+  requestedCategory RoomCategory
+  checkInDate       DateTime      @db.Date
+  checkOutDate      DateTime      @db.Date
+  numberOfGuests    Int           @default(1)
+  numberOfRooms     Int           @default(1)
+  expectedTariff    Decimal       @db.Decimal(12, 2)
+  status            BookingStatus @default(PENDING)
+  specialRequests   String?
+  createdById       String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  guest     Guest      @relation(fields: [guestId], references: [id])
+  room      Room?      @relation(fields: [roomId], references: [id])
+  createdBy User       @relation("BookingCreatedBy", fields: [createdById], references: [id])
+  stay      GuestStay?
+
+  @@index([roomId, checkInDate, checkOutDate, status])
+  @@index([guestId, status])
+  @@index([status, checkInDate])
+  @@map("bookings")
+}
+
+model GuestStay {
+  id                    String     @id @default(cuid())
+  stayNumber            String     @unique
+  bookingId             String?    @unique
+  guestId               String
+  roomId                String
+  checkedInById         String
+  checkedOutById        String?
+  checkInAt             DateTime   @default(now())
+  expectedCheckOutDate  DateTime   @db.Date
+  actualCheckOutAt      DateTime?
+  nightlyTariffSnapshot Decimal    @db.Decimal(10, 2)
+  numberOfGuests        Int        @default(1)
+  status                StayStatus @default(ACTIVE)
+  notes                 String?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  booking           Booking?          @relation(fields: [bookingId], references: [id])
+  guest             Guest             @relation(fields: [guestId], references: [id])
+  room              Room              @relation(fields: [roomId], references: [id])
+  checkedInBy       User              @relation("StayCheckedInBy", fields: [checkedInById], references: [id])
+  checkedOutBy      User?             @relation("StayCheckedOutBy", fields: [checkedOutById], references: [id])
+  roomServiceOrders RestaurantOrder[]
+  roomCharges       RoomCharge[]
+  invoice           Invoice?
+
+  @@index([roomId, status])
+  @@index([guestId, status])
+  @@index([status, checkInAt])
+  @@map("guest_stays")
+}
+
+model RoomCharge {
+  id          String   @id @default(cuid())
+  guestStayId String
+  category    String   @default("OTHER")
+  description String
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  amount      Decimal  @db.Decimal(12, 2)
+  addedById   String
+  createdAt   DateTime @default(now())
+
+  guestStay GuestStay @relation(fields: [guestStayId], references: [id])
+  addedBy   User      @relation("RoomChargeAddedBy", fields: [addedById], references: [id])
+
+  @@index([guestStayId])
+  @@map("room_charges")
+}
+
+model Invoice {
+  id                   String        @id @default(cuid())
+  invoiceNumber        String        @unique
+  invoiceType          InvoiceType
+  diningSessionId      String?       @unique
+  guestStayId          String?       @unique
+  guestId              String?
+  billedToName         String
+  tableOrRoomSnapshot  String?
+  subtotal             Decimal       @db.Decimal(12, 2)
+  restaurantSubtotal   Decimal       @default(0) @db.Decimal(12, 2)
+  roomServiceSubtotal  Decimal       @default(0) @db.Decimal(12, 2)
+  lodgingSubtotal      Decimal       @default(0) @db.Decimal(12, 2)
+  otherChargesSubtotal Decimal       @default(0) @db.Decimal(12, 2)
+  taxRateSnapshot      Decimal       @default(0) @db.Decimal(5, 2)
+  taxAmount            Decimal       @default(0) @db.Decimal(12, 2)
+  discountAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  discountReason       String?
+  totalAmount          Decimal       @db.Decimal(12, 2)
+  paidAmount           Decimal       @default(0) @db.Decimal(12, 2)
+  balanceAmount        Decimal       @db.Decimal(12, 2)
+  status               InvoiceStatus @default(UNPAID)
+  issuedById           String
+  finalizedAt          DateTime?
+  notes                String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  diningSession DiningSession? @relation(fields: [diningSessionId], references: [id])
+  guestStay     GuestStay?     @relation(fields: [guestStayId], references: [id])
+  guest         Guest?         @relation(fields: [guestId], references: [id])
+  issuedBy      User           @relation("InvoiceIssuedBy", fields: [issuedById], references: [id])
+  items         InvoiceItem[]
+  payments      Payment[]
+
+  @@index([invoiceType, status, createdAt])
+  @@index([guestId])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id                String          @id @default(cuid())
+  invoiceId         String
+  revenueCategory   RevenueCategory
+  description       String
+  quantity          Int
+  unitPriceSnapshot Decimal         @db.Decimal(10, 2)
+  lineTotal         Decimal         @db.Decimal(12, 2)
+  sourceOrderId     String?
+  sourceOrderItemId String?
+  sourceChargeId    String?
+  createdAt         DateTime        @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, revenueCategory])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  paymentNumber   String        @unique
+  invoiceId       String
+  amount          Decimal       @db.Decimal(12, 2)
+  method          PaymentMethod
+  referenceNumber String?
+  status          PaymentStatus @default(COMPLETED)
+  idempotencyKey  String?       @unique
+  paidAt          DateTime      @default(now())
+  receivedById    String
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id])
+  receivedBy User    @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+
+  @@index([invoiceId, status])
+  @@index([method, paidAt])
+  @@map("payments")
+}
+
+model TaxConfiguration {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  rate        Decimal      @db.Decimal(5, 2)
+  appliesTo   TaxAppliesTo @default(ALL)
+  isDefault   Boolean      @default(false)
+  isActive    Boolean      @default(true)
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("tax_configurations")
+}
+
+model Discount {
+  id             String       @id @default(cuid())
+  name           String
+  code           String?      @unique
+  type           DiscountType
+  value          Decimal      @db.Decimal(10, 2)
+  maxAmount      Decimal?     @db.Decimal(10, 2)
+  minOrderAmount Decimal?     @db.Decimal(10, 2)
+  requiresAdmin  Boolean      @default(true)
+  isActive       Boolean      @default(true)
+  validFrom      DateTime?
+  validUntil     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@map("discounts")
+}
+
+model AppSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("app_settings")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
