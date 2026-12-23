@@ -10,6 +10,11 @@ import { MenuManagement } from './pages/restaurant/MenuManagement.jsx';
 import { OrderManagement } from './pages/restaurant/OrderManagement.jsx';
 import { KitchenDisplay } from './pages/restaurant/KitchenDisplay.jsx';
 import { TableConfiguration } from './pages/admin/TableConfiguration.jsx';
+import { Settings } from './pages/admin/Settings.jsx';
+import { RestaurantBilling } from './pages/billing/RestaurantBilling.jsx';
+import { InvoiceList } from './pages/billing/InvoiceList.jsx';
+import { InvoiceDetails } from './pages/billing/InvoiceDetails.jsx';
+import { PaymentHistory } from './pages/billing/PaymentHistory.jsx';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
@@ -86,11 +91,7 @@ function App() {
               path="/billing/restaurant"
               element={
                 <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
-                  <ModulePlaceholder
-                    title="Restaurant Billing"
-                    phase="Phase 4"
-                    description="Configurable GST calculation, discounts, payment settlement, PDF invoice downloads, and automatic Needs Cleaning table transitions will be built in Phase 4."
-                  />
+                  <RestaurantBilling />
                 </ProtectedRoute>
               }
             />
@@ -138,11 +139,23 @@ function App() {
               path="/billing"
               element={
                 <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
-                  <ModulePlaceholder
-                    title="Billing & Invoices"
-                    phase="Phase 4 & Phase 6"
-                    description="Consolidated restaurant, lodging, and room-service invoicing, payment history, partial settlements, and PDF exports."
-                  />
+                  <InvoiceList />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/billing/invoices/:id"
+              element={
+                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                  <InvoiceDetails />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/billing/payments"
+              element={
+                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                  <PaymentHistory />
                 </ProtectedRoute>
               }
             />
@@ -178,11 +191,7 @@ function App() {
               path="/admin/settings"
               element={
                 <ProtectedRoute allowedRoles={ADMIN_ONLY}>
-                  <ModulePlaceholder
-                    title="System Settings"
-                    phase="Phase 4 & Phase 8"
-                    description="Configure taxes (GST), discounts, business details, and invoice numbering."
-                  />
+                  <Settings />
                 </ProtectedRoute>
               }
             />

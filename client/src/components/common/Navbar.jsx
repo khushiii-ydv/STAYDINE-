@@ -7,6 +7,8 @@ import { NAVIGATION_SECTIONS } from '../../utils/navigation.js';
 
 const getPageTitle = (pathname) => {
   if (/^\/restaurant\/tables\/[^/]+/.test(pathname)) return 'Dining Session & Orders';
+  if (/^\/billing\/invoices\/[^/]+/.test(pathname)) return 'Invoice Details';
+  if (pathname === '/billing/payments') return 'Payment History';
   if (pathname === '/admin/tables') return 'Table Configuration';
 
   for (const section of NAVIGATION_SECTIONS) {
