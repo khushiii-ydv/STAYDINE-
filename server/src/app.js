@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { prisma } from './config/database.js';
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 import { sendSuccess } from './utils/apiResponse.js';
+import authRoutes from './routes/authRoutes.js';
 
 const app = express();
 
@@ -41,6 +42,8 @@ app.get('/api/health', async (_req, res) => {
     },
   });
 });
+
+app.use('/api/auth', authRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
