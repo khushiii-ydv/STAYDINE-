@@ -11,6 +11,7 @@ import { OrderManagement } from './pages/restaurant/OrderManagement.jsx';
 import { KitchenDisplay } from './pages/restaurant/KitchenDisplay.jsx';
 import { TableConfiguration } from './pages/admin/TableConfiguration.jsx';
 import { RoomConfiguration } from './pages/admin/RoomConfiguration.jsx';
+import { StaffManagement } from './pages/admin/StaffManagement.jsx';
 import { Settings } from './pages/admin/Settings.jsx';
 import { RestaurantBilling } from './pages/billing/RestaurantBilling.jsx';
 import { InvoiceList } from './pages/billing/InvoiceList.jsx';
@@ -25,7 +26,6 @@ import { BookingManagement } from './pages/rooms/BookingManagement.jsx';
 import { GuestList } from './pages/guests/GuestList.jsx';
 import { GuestDetails } from './pages/guests/GuestDetails.jsx';
 import { Reports } from './pages/reports/Reports.jsx';
-import { ModulePlaceholder } from './pages/ModulePlaceholder.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
 
@@ -221,11 +221,7 @@ function App() {
               path="/admin/staff"
               element={
                 <ProtectedRoute allowedRoles={ADMIN_ONLY}>
-                  <ModulePlaceholder
-                    title="Staff Management"
-                    phase="Phase 8"
-                    description="Create and manage staff accounts, roles, and active status."
-                  />
+                  <StaffManagement />
                 </ProtectedRoute>
               }
             />
