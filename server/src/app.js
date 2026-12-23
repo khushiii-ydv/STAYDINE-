@@ -19,6 +19,8 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import roomRoutes from './routes/roomRoutes.js';
 import guestRoutes from './routes/guestRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
+import stayRoutes from './routes/stayRoutes.js';
+import roomServiceRoutes from './routes/roomServiceRoutes.js';
 
 const app = express();
 
@@ -66,6 +68,8 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/rooms', roomRoutes);
 app.use('/api/guests', guestRoutes);
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/stays', stayRoutes);
+app.use('/api/room-service', roomServiceRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
