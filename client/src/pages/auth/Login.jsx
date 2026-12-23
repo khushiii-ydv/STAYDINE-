@@ -1,0 +1,245 @@
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+  UtensilsCrossed,
+  BedDouble,
+  Receipt,
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  ShieldCheck,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { getErrorMessage } from '../../services/api.js';
+import { Loader } from '../../components/common/Loader.jsx';
+
+const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Email address is required')
+    .email('Enter a valid email address'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export function Login() {
+  const { login, isAuthenticated, loading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [showPassword, setShowPassword] = useState(false);
+  const [serverError, setServerError] = useState('');
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
+
+  if (loading) {
+    return <Loader fullScreen label="Checking session..." />;
+  }
+
+  if (isAuthenticated) {
+    const destination = location.state?.from?.pathname || '/dashboard';
+    return <Navigate to={destination} replace />;
+  }
+
+  const onSubmit = async (values) => {
+    setServerError('');
+    try {
+      const user = await login(values);
+      toast.success(`Welcome back, ${user.fullName}`);
+      const destination = location.state?.from?.pathname || '/dashboard';
+      navigate(destination, { replace: true });
+    } catch (error) {
+      setServerError(getErrorMessage(error, 'Unable to sign in. Please verify your credentials.'));
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-ivory grid lg:grid-cols-12">
+      {/* Left Boutique Brand Panel */}
+      <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-espresso p-10 text-ivory">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-terracotta text-ivory shadow-soft">
+            <UtensilsCrossed className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="font-display text-2xl leading-none tracking-tight">StayDine</p>
+            <p className="mt-1 text-xs uppercase tracking-widest text-ivory/60">
+              Restaurant &amp; Lodging
+            </p>
+          </div>
+        </div>
+
+        <div className="my-auto py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-terracotta mb-4">
+            Unified Hospitality Operations
+          </p>
+          <h2 className="font-display text-4xl leading-tight text-ivory mb-5">
+            Warm service, orchestrated from one calm workspace.
+          </h2>
+          <p className="text-sm text-ivory/75 leading-relaxed max-w-md mb-8">
+            Manage dining tables, kitchen tickets, hotel rooms, guest bookings, room service, and
+            consolidated billing seamlessly across your team.
+          </p>
+
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-xl bg-ivory/5 border border-ivory/10 px-4 py-3">
+              <UtensilsCrossed className="h-5 w-5 text-terracotta shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-ivory">Restaurant &amp; Kitchen Sync</p>
+                <p className="text-xs text-ivory/60">Floor maps, table orders, and real-time KOTs</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl bg-ivory/5 border border-ivory/10 px-4 py-3">
+              <BedDouble className="h-5 w-5 text-terracotta shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-ivory">Lodging &amp; Room Service</p>
+                <p className="text-xs text-ivory/60">Conflict-free bookings linked to active stays</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl bg-ivory/5 border border-ivory/10 px-4 py-3">
+              <Receipt className="h-5 w-5 text-terracotta shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-ivory">Accurate Consolidated Billing</p>
+                <p className="text-xs text-ivory/60">Separate revenue tracking with PDF invoices</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs text-ivory/55">
+          <ShieldCheck className="h-4 w-4 text-sage" />
+          <span>Protected by HTTP-only JWT sessions &amp; role-based access</span>
+        </div>
+      </div>
+
+      {/* Right Sign-In Form */}
+      <main className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-md">
+          {/* Mobile Brand Header */}
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-espresso text-ivory">
+              <UtensilsCrossed className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-2xl leading-none text-espresso">StayDine</p>
+              <p className="text-xs text-espresso-muted">Restaurant &amp; Lodging Management</p>
+            </div>
+          </div>
+
+          <div className="sd-card p-7 sm:p-9">
+            <div className="mb-7">
+              <h1 className="font-display text-3xl text-espresso mb-1.5">Staff Sign In</h1>
+              <p className="text-sm text-espresso-muted">
+                Enter your StayDine staff credentials to access your dashboard.
+              </p>
+            </div>
+
+            {serverError && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-cancelled/25 bg-[#F5E4E4] px-3.5 py-3 text-sm text-status-cancelled"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{serverError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+              <div>
+                <label
+                  htmlFor="email"
+                  className="mb-1.5 block text-sm font-medium text-espresso"
+                >
+                  Work Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="name@staydine.local"
+                  className="sd-input"
+                  aria-invalid={Boolean(errors.email)}
+                  {...register('email')}
+                />
+                {errors.email && (
+                  <p className="mt-1.5 text-xs font-medium text-status-occupied">
+                    {errors.email.message}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="password"
+                  className="mb-1.5 block text-sm font-medium text-espresso"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    className="sd-input pr-11"
+                    aria-invalid={Boolean(errors.password)}
+                    {...register('password')}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-espresso-light hover:text-espresso"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {errors.password && (
+                  <p className="mt-1.5 text-xs font-medium text-status-occupied">
+                    {errors.password.message}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="sd-btn-primary w-full py-3"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Signing in...
+                  </>
+                ) : (
+                  'Sign In to Workspace'
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 rounded-xl bg-beige/50 border border-beige-border px-4 py-3 text-xs text-espresso-muted leading-relaxed">
+              <p className="font-semibold text-espresso mb-1">Role Access</p>
+              <p>
+                Administrator, Receptionist / Manager, and Waiter / Steward accounts are managed by
+                your StayDine admin. Permissions are enforced securely by the backend API.
+              </p>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default Login;
