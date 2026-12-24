@@ -12,6 +12,7 @@ import {
   Receipt,
   BarChart3,
   UserCog,
+  GitBranch,
   Settings,
 } from 'lucide-react';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './roles.js';
@@ -112,6 +113,12 @@ export const NAVIGATION_SECTIONS = [
   {
     label: 'Administration',
     items: [
+      {
+        title: 'Branches',
+        path: '/admin/branches',
+        icon: GitBranch,
+        roles: ADMIN_ONLY,
+      },
       {
         title: 'Staff Management',
         path: '/admin/staff',

@@ -9,6 +9,7 @@ import { VerifyEmail } from './pages/auth/VerifyEmail.jsx';
 import { SecuritySettings } from './pages/auth/SecuritySettings.jsx';
 import { RegisterBusiness } from './pages/auth/RegisterBusiness.jsx';
 import { RegistrationStatus } from './pages/auth/RegistrationStatus.jsx';
+import { AcceptInvitation } from './pages/auth/AcceptInvitation.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
 import { Tables } from './pages/restaurant/Tables.jsx';
 import { TableDetails } from './pages/restaurant/TableDetails.jsx';
@@ -18,6 +19,7 @@ import { KitchenDisplay } from './pages/restaurant/KitchenDisplay.jsx';
 import { TableConfiguration } from './pages/admin/TableConfiguration.jsx';
 import { RoomConfiguration } from './pages/admin/RoomConfiguration.jsx';
 import { StaffManagement } from './pages/admin/StaffManagement.jsx';
+import { BranchManagement } from './pages/admin/BranchManagement.jsx';
 import { Settings } from './pages/admin/Settings.jsx';
 import { RestaurantBilling } from './pages/billing/RestaurantBilling.jsx';
 import { InvoiceList } from './pages/billing/InvoiceList.jsx';
@@ -53,6 +55,7 @@ function App() {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/accept-invitation" element={<AcceptInvitation />} />
 
           <Route
             element={
@@ -235,6 +238,14 @@ function App() {
             />
 
             {/* Admin Modules */}
+            <Route
+              path="/admin/branches"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                  <BranchManagement />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/admin/staff"
               element={

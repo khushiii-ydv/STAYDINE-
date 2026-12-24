@@ -26,6 +26,9 @@ import roomServiceRoutes from './routes/roomServiceRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import staffRoutes from './routes/staffRoutes.js';
+import organizationRoutes from './routes/organizationRoutes.js';
+import branchRoutes from './routes/branchRoutes.js';
+import invitationRoutes from './routes/invitationRoutes.js';
 
 const app = express();
 
@@ -80,6 +83,9 @@ app.use('/api/room-service', roomServiceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/staff', staffRoutes);
+app.use('/api/organization', organizationRoutes);
+app.use('/api/branches', branchRoutes);
+app.use('/api/invitations', invitationRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

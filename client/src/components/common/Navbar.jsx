@@ -29,9 +29,35 @@ const getPageTitle = (pathname) => {
 };
 
 export function Navbar({ onOpenMobileMenu }) {
-  const { user, logout } = useAuth();
+  const { user, logout, memberships, activeOrganization, activeBranch, switchContext } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const activeMembership = memberships?.find(
+    (m) => m.organizationId === activeOrganization?.id
+  );
+  const availableBranches = activeMembership?.branches || [];
+  const showSwitcher = (memberships?.length || 0) > 1 || availableBranches.length > 1;
+
+  const handleOrgChange = async (organizationId) => {
+    try {
+      await switchContext({ organizationId });
+      toast.success('Switched organization workspace');
+      window.location.reload();
+    } catch {
+      toast.error('Could not switch organization');
+    }
+  };
+
+  const handleBranchChange = async (branchId) => {
+    try {
+      await switchContext({ organizationId: activeOrganization?.id, branchId });
+      toast.success('Switched active branch');
+      window.location.reload();
+    } catch {
+      toast.error('Could not switch branch');
+    }
+  };
 
   const pageTitle = getPageTitle(location.pathname);
   const todayLabel = new Intl.DateTimeFormat('en-IN', {
@@ -72,7 +98,40 @@ export function Navbar({ onOpenMobileMenu }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        {showSwitcher && (
+          <div className="hidden items-center gap-2 md:flex">
+            {memberships.length > 1 && (
+              <select
+                value={activeOrganization?.id || ''}
+                onChange={(e) => handleOrgChange(e.target.value)}
+                aria-label="Switch organization"
+                className="rounded-xl border border-beige-border bg-white px-2.5 py-1.5 text-xs font-medium text-espresso focus:border-terracotta focus:outline-none"
+              >
+                {memberships.map((m) => (
+                  <option key={m.organizationId} value={m.organizationId}>
+                    {m.organization.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {availableBranches.length > 1 && (
+              <select
+                value={activeBranch?.id || ''}
+                onChange={(e) => handleBranchChange(e.target.value)}
+                aria-label="Switch branch"
+                className="rounded-xl border border-beige-border bg-white px-2.5 py-1.5 text-xs font-medium text-espresso focus:border-terracotta focus:outline-none"
+              >
+                {availableBranches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
         <div className="hidden items-center gap-2 rounded-xl border border-beige-border bg-white px-3 py-1.5 text-xs font-medium text-espresso-muted sm:flex">
           <Calendar className="h-3.5 w-3.5 text-terracotta" />
           <span>{todayLabel}</span>
