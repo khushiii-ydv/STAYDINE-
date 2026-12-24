@@ -6,13 +6,13 @@
   "description": "StayDine backend API server",
   "main": "src/server.js",
   "scripts": {
-    "dev": "nodemon src/server.js",
+    "dev": "node node_modules/nodemon/bin/nodemon.js src/server.js",
     "start": "node src/server.js",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:generate": "node node_modules/prisma/build/index.js generate",
+    "prisma:migrate": "node node_modules/prisma/build/index.js migrate dev",
+    "prisma:migrate:deploy": "node node_modules/prisma/build/index.js migrate deploy",
     "prisma:seed": "node prisma/seed.js",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "node node_modules/prisma/build/index.js studio"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
