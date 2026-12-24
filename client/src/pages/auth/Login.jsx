@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   UtensilsCrossed,
   BedDouble,
@@ -11,6 +11,7 @@ import {
   EyeOff,
   Loader2,
   AlertCircle,
+  KeyRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -26,12 +27,19 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+
 export function Login() {
-  const { login, isAuthenticated, loading } = useAuth();
+  const { login, googleLogin, completeMfaChallenge, isAuthenticated, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const googleBtnRef = useRef(null);
+
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState('');
+  const [mfaState, setMfaState] = useState(null); // { mfaChallengeToken, email }
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
 
   const {
     register,
@@ -41,6 +49,66 @@ export function Login() {
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   });
+
+  const redirectAfterLogin = (userObj) => {
+    const fallback = userObj?.isPlatformAdmin && !userObj?.role ? '/platform' : '/dashboard';
+    const destination = location.state?.from?.pathname || fallback;
+    navigate(destination, { replace: true });
+  };
+
+  // Optional Google Identity Services button (renders only when VITE_GOOGLE_CLIENT_ID is set)
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || mfaState || !googleBtnRef.current) return undefined;
+
+    const initGoogleButton = () => {
+      if (!window.google?.accounts?.id || !googleBtnRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: async (response) => {
+          setServerError('');
+          try {
+            const result = await googleLogin(response.credential);
+            if (result.mfaRequired) {
+              setMfaState({
+                mfaChallengeToken: result.mfaChallengeToken,
+                email: result.user?.email || '',
+              });
+              return;
+            }
+            toast.success(`Welcome back, ${result.user.fullName}`);
+            redirectAfterLogin(result.user);
+          } catch (error) {
+            setServerError(getErrorMessage(error, 'Google sign-in failed.'));
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 360,
+        text: 'signin_with',
+        shape: 'pill',
+      });
+    };
+
+    if (window.google?.accounts?.id) {
+      initGoogleButton();
+      return undefined;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGoogleButton;
+    document.head.appendChild(script);
+
+    return () => {
+      script.onload = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mfaState]);
 
   if (loading) {
     return <Loader fullScreen label="Checking session..." />;
@@ -54,12 +122,38 @@ export function Login() {
   const onSubmit = async (values) => {
     setServerError('');
     try {
-      const user = await login(values);
-      toast.success(`Welcome back, ${user.fullName}`);
-      const destination = location.state?.from?.pathname || '/dashboard';
-      navigate(destination, { replace: true });
+      const result = await login(values);
+      if (result.mfaRequired) {
+        setMfaState({
+          mfaChallengeToken: result.mfaChallengeToken,
+          email: result.user?.email || values.email,
+        });
+        toast.info('Enter the 6-digit code from your authenticator app.');
+        return;
+      }
+      toast.success(`Welcome back, ${result.user.fullName}`);
+      redirectAfterLogin(result.user);
     } catch (error) {
       setServerError(getErrorMessage(error, 'Unable to sign in. Please verify your credentials.'));
+    }
+  };
+
+  const handleMfaSubmit = async (event) => {
+    event.preventDefault();
+    if (!mfaState) return;
+    setServerError('');
+    setMfaSubmitting(true);
+    try {
+      const result = await completeMfaChallenge({
+        mfaChallengeToken: mfaState.mfaChallengeToken,
+        code: mfaCode.trim(),
+      });
+      toast.success(`Welcome back, ${result.user.fullName}`);
+      redirectAfterLogin(result.user);
+    } catch (error) {
+      setServerError(getErrorMessage(error, 'Invalid authenticator code.'));
+    } finally {
+      setMfaSubmitting(false);
     }
   };
 
@@ -132,95 +226,177 @@ export function Login() {
           </div>
 
           <div className="sd-card p-7 sm:p-9">
-            <div className="mb-7">
-              <h1 className="font-display text-3xl text-espresso mb-1.5">Staff Sign In</h1>
-              <p className="text-sm text-espresso-muted">
-                Enter your StayDine staff credentials to access your dashboard.
-              </p>
-            </div>
-
-            {serverError && (
-              <div
-                role="alert"
-                className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-cancelled/25 bg-[#F5E4E4] px-3.5 py-3 text-sm text-status-cancelled"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{serverError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+            {mfaState ? (
               <div>
-                <label
-                  htmlFor="email"
-                  className="mb-1.5 block text-sm font-medium text-espresso"
-                >
-                  Work Email
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="name@staydine.local"
-                  className="sd-input"
-                  aria-invalid={Boolean(errors.email)}
-                  {...register('email')}
-                />
-                {errors.email && (
-                  <p className="mt-1.5 text-xs font-medium text-status-occupied">
-                    {errors.email.message}
+                <div className="mb-6">
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-terracotta-soft text-terracotta">
+                    <KeyRound className="h-5 w-5" />
+                  </div>
+                  <h1 className="font-display text-3xl text-espresso mb-1.5">Verify MFA Code</h1>
+                  <p className="text-sm text-espresso-muted">
+                    Enter the 6-digit authenticator code for <strong>{mfaState.email}</strong>.
                   </p>
-                )}
-              </div>
+                </div>
 
-              <div>
-                <label
-                  htmlFor="password"
-                  className="mb-1.5 block text-sm font-medium text-espresso"
-                >
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                    className="sd-input pr-11"
-                    aria-invalid={Boolean(errors.password)}
-                    {...register('password')}
-                  />
+                {serverError && (
+                  <div
+                    role="alert"
+                    className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-cancelled/25 bg-[#F5E4E4] px-3.5 py-3 text-sm text-status-cancelled"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{serverError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleMfaSubmit} className="space-y-5">
+                  <div>
+                    <label
+                      htmlFor="mfa-code"
+                      className="mb-1.5 block text-sm font-medium text-espresso"
+                    >
+                      Authenticator Code
+                    </label>
+                    <input
+                      id="mfa-code"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="123456"
+                      className="sd-input text-center font-mono text-lg tracking-[0.35em]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={mfaSubmitting || mfaCode.length !== 6}
+                    className="sd-btn-primary w-full py-3"
+                  >
+                    {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
+                  </button>
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-espresso-light hover:text-espresso"
+                    onClick={() => {
+                      setMfaState(null);
+                      setMfaCode('');
+                      setServerError('');
+                    }}
+                    className="sd-btn-secondary w-full"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    Back to Sign In
                   </button>
-                </div>
-                {errors.password && (
-                  <p className="mt-1.5 text-xs font-medium text-status-occupied">
-                    {errors.password.message}
-                  </p>
-                )}
+                </form>
               </div>
+            ) : (
+              <>
+                <div className="mb-7">
+                  <h1 className="font-display text-3xl text-espresso mb-1.5">Staff Sign In</h1>
+                  <p className="text-sm text-espresso-muted">
+                    Enter your StayDine credentials to access your dashboard.
+                  </p>
+                </div>
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="sd-btn-primary w-full py-3"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  'Sign In to Workspace'
+                {serverError && (
+                  <div
+                    role="alert"
+                    className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-cancelled/25 bg-[#F5E4E4] px-3.5 py-3 text-sm text-status-cancelled"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{serverError}</span>
+                  </div>
                 )}
-              </button>
-            </form>
+
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+                  <div>
+                    <label
+                      htmlFor="email"
+                      className="mb-1.5 block text-sm font-medium text-espresso"
+                    >
+                      Work Email
+                    </label>
+                    <input
+                      id="email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="name@staydine.local"
+                      className="sd-input"
+                      aria-invalid={Boolean(errors.email)}
+                      {...register('email')}
+                    />
+                    {errors.email && (
+                      <p className="mt-1.5 text-xs font-medium text-status-occupied">
+                        {errors.email.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="password" className="text-sm font-medium text-espresso">
+                        Password
+                      </label>
+                      <Link
+                        to="/forgot-password"
+                        className="text-xs font-medium text-terracotta hover:underline"
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        placeholder="Enter your password"
+                        className="sd-input pr-11"
+                        aria-invalid={Boolean(errors.password)}
+                        {...register('password')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-espresso-light hover:text-espresso"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    {errors.password && (
+                      <p className="mt-1.5 text-xs font-medium text-status-occupied">
+                        {errors.password.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="sd-btn-primary w-full py-3"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Signing in...
+                      </>
+                    ) : (
+                      'Sign In to Workspace'
+                    )}
+                  </button>
+                </form>
+
+                {GOOGLE_CLIENT_ID && (
+                  <div className="mt-5 space-y-4">
+                    <div className="flex items-center gap-3 text-xs text-espresso-light">
+                      <span className="h-px flex-1 bg-beige-border" />
+                      <span>OR</span>
+                      <span className="h-px flex-1 bg-beige-border" />
+                    </div>
+                    <div ref={googleBtnRef} className="flex justify-center" />
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </main>

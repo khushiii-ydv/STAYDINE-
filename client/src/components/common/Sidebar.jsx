@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { UtensilsCrossed, LogOut, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { UtensilsCrossed, LogOut, ChevronLeft, ChevronRight, X, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getVisibleNavigation } from '../../utils/navigation.js';
@@ -119,6 +119,23 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
               </p>
             </div>
           )}
+          <NavLink
+            to="/account/security"
+            onClick={isMobile ? onCloseMobile : undefined}
+            title={isCollapsed ? 'Security' : undefined}
+            className={({ isActive }) =>
+              `mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                isCollapsed ? 'justify-center' : ''
+              } ${
+                isActive
+                  ? 'bg-terracotta text-ivory shadow-soft'
+                  : 'text-ivory/80 hover:bg-ivory/10 hover:text-ivory'
+              }`
+            }
+          >
+            <Shield className="h-4 w-4 shrink-0" />
+            {!isCollapsed && <span>Security</span>}
+          </NavLink>
           <button
             type="button"
             onClick={handleLogout}

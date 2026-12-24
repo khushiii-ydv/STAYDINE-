@@ -7,12 +7,45 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [session, setSession] = useState(null);
+  const [memberships, setMemberships] = useState([]);
+  const [activeOrganization, setActiveOrganization] = useState(null);
+  const [activeBranch, setActiveBranch] = useState(null);
+  const [activeRole, setActiveRole] = useState(null);
+  const [permissions, setPermissions] = useState([]);
+  const [mfaSetupRequired, setMfaSetupRequired] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const handleSessionExpired = useCallback((message) => {
+  const clearAuthState = useCallback(() => {
     setUser(null);
-    toast.error(message || 'Your session has expired. Please sign in again.');
+    setSession(null);
+    setMemberships([]);
+    setActiveOrganization(null);
+    setActiveBranch(null);
+    setActiveRole(null);
+    setPermissions([]);
+    setMfaSetupRequired(false);
   }, []);
+
+  const applyAuthPayload = useCallback((payload) => {
+    setUser(payload.user || null);
+    setSession(payload.session || null);
+    setMemberships(payload.memberships || []);
+    setActiveOrganization(payload.activeOrganization || null);
+    setActiveBranch(payload.activeBranch || null);
+    setActiveRole(payload.activeRole || null);
+    setPermissions(payload.permissions || []);
+    setMfaSetupRequired(Boolean(payload.mfaSetupRequired));
+    return payload.user || null;
+  }, []);
+
+  const handleSessionExpired = useCallback(
+    (message) => {
+      clearAuthState();
+      toast.error(message || 'Your session has expired. Please sign in again.');
+    },
+    [clearAuthState]
+  );
 
   useEffect(() => {
     setUnauthorizedHandler(handleSessionExpired);
@@ -21,55 +54,130 @@ export function AuthProvider({ children }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const currentUser = await authService.getCurrentUser();
-      setUser(currentUser);
-      return currentUser;
+      const profile = await authService.getCurrentUser();
+      return applyAuthPayload(profile);
     } catch {
-      setUser(null);
+      clearAuthState();
       return null;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyAuthPayload, clearAuthState]);
 
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
 
-  const login = useCallback(async (credentials) => {
-    const loggedInUser = await authService.login(credentials);
-    setUser(loggedInUser);
-    return loggedInUser;
+  const login = useCallback(
+    async (credentials) => {
+      const result = await authService.login(credentials);
+      if (result.mfaRequired) {
+        return result;
+      }
+      applyAuthPayload(result);
+      return result;
+    },
+    [applyAuthPayload]
+  );
+
+  const googleLogin = useCallback(
+    async (idToken) => {
+      const result = await authService.googleLogin(idToken);
+      if (result.mfaRequired) {
+        return result;
+      }
+      applyAuthPayload(result);
+      return result;
+    },
+    [applyAuthPayload]
+  );
+
+  const completeMfaChallenge = useCallback(
+    async ({ mfaChallengeToken, code }) => {
+      const result = await authService.completeMfaChallenge({ mfaChallengeToken, code });
+      applyAuthPayload(result);
+      return result;
+    },
+    [applyAuthPayload]
+  );
+
+  const switchContext = useCallback(async (payload) => {
+    const context = await authService.switchContext(payload);
+    setActiveOrganization(context.activeOrganization || null);
+    setActiveBranch(context.activeBranch || null);
+    setActiveRole(context.activeRole || null);
+    setPermissions(context.permissions || []);
+    return context;
   }, []);
 
   const logout = useCallback(async () => {
     try {
       await authService.logout();
     } finally {
-      setUser(null);
+      clearAuthState();
     }
-  }, []);
+  }, [clearAuthState]);
 
   const hasRole = useCallback(
     (allowedRoles) => {
       if (!user) return false;
+      if (user.isPlatformAdmin) return true;
       if (!allowedRoles || allowedRoles.length === 0) return true;
       return allowedRoles.includes(user.role);
     },
     [user]
   );
 
+  const hasPermission = useCallback(
+    (permissionKey) => {
+      if (!user) return false;
+      if (user.isPlatformAdmin) return true;
+      if (!permissionKey) return true;
+      return permissions.includes(permissionKey);
+    },
+    [user, permissions]
+  );
+
   const value = useMemo(
     () => ({
       user,
+      session,
+      memberships,
+      activeOrganization,
+      activeBranch,
+      activeRole,
+      permissions,
+      mfaSetupRequired,
       loading,
       isAuthenticated: Boolean(user),
       login,
+      googleLogin,
+      completeMfaChallenge,
+      switchContext,
       logout,
       hasRole,
+      hasPermission,
       refreshUser,
     }),
-    [user, loading, login, logout, hasRole, refreshUser]
+    [
+      user,
+      session,
+      memberships,
+      activeOrganization,
+      activeBranch,
+      activeRole,
+      permissions,
+      mfaSetupRequired,
+      loading,
+      login,
+      googleLogin,
+      completeMfaChallenge,
+      switchContext,
+      logout,
+      hasRole,
+      hasPermission,
+      refreshUser,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

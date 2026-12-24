@@ -9,6 +9,15 @@ export const env = {
   DATABASE_URL: process.env.DATABASE_URL || '',
   JWT_SECRET: process.env.JWT_SECRET || '',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '8h',
+  SESSION_TTL_HOURS: Number(process.env.SESSION_TTL_HOURS) || 24,
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  MFA_ENCRYPTION_KEY: process.env.MFA_ENCRYPTION_KEY || '',
+  SMTP_HOST: process.env.SMTP_HOST || '',
+  SMTP_PORT: Number(process.env.SMTP_PORT) || 587,
+  SMTP_SECURE: process.env.SMTP_SECURE === 'true',
+  SMTP_USER: process.env.SMTP_USER || '',
+  SMTP_PASS: process.env.SMTP_PASS || '',
+  EMAIL_FROM: process.env.EMAIL_FROM || 'StayDine <no-reply@staydine.local>',
 };
 
 export const validateEnv = () => {
@@ -22,5 +31,9 @@ export const validateEnv = () => {
       throw new Error(message);
     }
     console.warn(`[env] Warning: ${message}`);
+  }
+
+  if (env.NODE_ENV === 'production' && !env.MFA_ENCRYPTION_KEY) {
+    console.warn('[env] Warning: MFA_ENCRYPTION_KEY is not set; deriving key from JWT_SECRET.');
   }
 };

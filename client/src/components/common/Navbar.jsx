@@ -11,6 +11,7 @@ const getPageTitle = (pathname) => {
   if (pathname === '/billing/payments') return 'Payment History';
   if (pathname === '/admin/tables') return 'Table Configuration';
   if (pathname === '/admin/rooms') return 'Room Configuration';
+  if (pathname === '/account/security') return 'Account Security';
   if (pathname === '/rooms/check-in') return 'Guest Check-In';
   if (pathname === '/rooms/room-service') return 'Room Service';
   if (/^\/rooms\/check-out\/[^/]+/.test(pathname)) return 'Guest Check-Out';
