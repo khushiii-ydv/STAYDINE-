@@ -119,6 +119,19 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
               </p>
             </div>
           )}
+          {user?.isPlatformAdmin && (
+            <NavLink
+              to="/platform"
+              onClick={isMobile ? onCloseMobile : undefined}
+              title={isCollapsed ? 'Platform Admin' : undefined}
+              className={`mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-terracotta transition-colors hover:bg-ivory/10 ${
+                isCollapsed ? 'justify-center' : ''
+              }`}
+            >
+              <Shield className="h-4 w-4 shrink-0" />
+              {!isCollapsed && <span>Platform Admin</span>}
+            </NavLink>
+          )}
           <NavLink
             to="/account/security"
             onClick={isMobile ? onCloseMobile : undefined}

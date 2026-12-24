@@ -29,6 +29,7 @@ import staffRoutes from './routes/staffRoutes.js';
 import organizationRoutes from './routes/organizationRoutes.js';
 import branchRoutes from './routes/branchRoutes.js';
 import invitationRoutes from './routes/invitationRoutes.js';
+import platformRoutes from './routes/platformRoutes.js';
 
 const app = express();
 
@@ -86,6 +87,7 @@ app.use('/api/staff', staffRoutes);
 app.use('/api/organization', organizationRoutes);
 app.use('/api/branches', branchRoutes);
 app.use('/api/invitations', invitationRoutes);
+app.use('/api/platform', platformRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ProtectedRoute } from './components/common/ProtectedRoute.jsx';
 import { DashboardLayout } from './layouts/DashboardLayout.jsx';
+import { PlatformLayout } from './layouts/PlatformLayout.jsx';
 import { Login } from './pages/auth/Login.jsx';
 import { ForgotPassword } from './pages/auth/ForgotPassword.jsx';
 import { ResetPassword } from './pages/auth/ResetPassword.jsx';
@@ -34,6 +35,12 @@ import { BookingManagement } from './pages/rooms/BookingManagement.jsx';
 import { GuestList } from './pages/guests/GuestList.jsx';
 import { GuestDetails } from './pages/guests/GuestDetails.jsx';
 import { Reports } from './pages/reports/Reports.jsx';
+import { PlatformOverview } from './pages/platform/PlatformOverview.jsx';
+import { PlatformOrganizations } from './pages/platform/PlatformOrganizations.jsx';
+import { PlatformOrganizationDetails } from './pages/platform/PlatformOrganizationDetails.jsx';
+import { PlatformUsers } from './pages/platform/PlatformUsers.jsx';
+import { PlatformSubscriptions } from './pages/platform/PlatformSubscriptions.jsx';
+import { PlatformAuditLogs } from './pages/platform/PlatformAuditLogs.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
 
@@ -270,6 +277,23 @@ function App() {
                 </ProtectedRoute>
               }
             />
+          </Route>
+
+          {/* Platform Super Admin Console (separate layout) */}
+          <Route
+            path="/platform"
+            element={
+              <ProtectedRoute requirePlatformAdmin>
+                <PlatformLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<PlatformOverview />} />
+            <Route path="organizations" element={<PlatformOrganizations />} />
+            <Route path="organizations/:id" element={<PlatformOrganizationDetails />} />
+            <Route path="users" element={<PlatformUsers />} />
+            <Route path="subscriptions" element={<PlatformSubscriptions />} />
+            <Route path="audit-logs" element={<PlatformAuditLogs />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />
