@@ -227,14 +227,6 @@ export function Login() {
                 )}
               </button>
             </form>
-
-            <div className="mt-6 rounded-xl bg-beige/50 border border-beige-border px-4 py-3 text-xs text-espresso-muted leading-relaxed">
-              <p className="font-semibold text-espresso mb-1">Role Access</p>
-              <p>
-                Administrator, Receptionist / Manager, and Waiter / Steward accounts are managed by
-                your StayDine admin. Permissions are enforced securely by the backend API.
-              </p>
-            </div>
           </div>
         </div>
       </main>
