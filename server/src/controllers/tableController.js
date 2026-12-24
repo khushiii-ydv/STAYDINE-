@@ -1,4 +1,5 @@
 import { asyncHandler, sendSuccess } from '../utils/apiResponse.js';
+import { buildTenantScope } from '../middleware/permissionMiddleware.js';
 import {
   createTable as createTableService,
   createTableReservation as createReservationService,
@@ -11,9 +12,12 @@ import {
 } from '../services/tableService.js';
 
 export const getTables = asyncHandler(async (req, res) => {
+  const scope = buildTenantScope(req);
   const { status, section, includeInactive } = req.query;
-  const allowInactive = req.user.role === 'ADMIN' && includeInactive === 'true';
-  const tables = await listTables({ status, section, includeInactive: allowInactive });
+  const allowInactive =
+    (scope.roleKey === 'BUSINESS_OWNER' || scope.permissions.has('tables.configure')) &&
+    includeInactive === 'true';
+  const tables = await listTables(scope, { status, section, includeInactive: allowInactive });
 
   return sendSuccess(res, {
     message: 'Tables fetched successfully',
@@ -22,7 +26,7 @@ export const getTables = asyncHandler(async (req, res) => {
 });
 
 export const getTable = asyncHandler(async (req, res) => {
-  const table = await getTableById(req.params.id);
+  const table = await getTableById(buildTenantScope(req), req.params.id);
   return sendSuccess(res, {
     message: 'Table details fetched successfully',
     data: { table },
@@ -30,7 +34,7 @@ export const getTable = asyncHandler(async (req, res) => {
 });
 
 export const createTable = asyncHandler(async (req, res) => {
-  const table = await createTableService(req.body, req.user.id, req.ip);
+  const table = await createTableService(buildTenantScope(req), req.body);
   return sendSuccess(res, {
     statusCode: 201,
     message: `Table ${table.tableNumber} created successfully`,
@@ -39,7 +43,7 @@ export const createTable = asyncHandler(async (req, res) => {
 });
 
 export const updateTable = asyncHandler(async (req, res) => {
-  const table = await updateTableService(req.params.id, req.body, req.user.id, req.ip);
+  const table = await updateTableService(buildTenantScope(req), req.params.id, req.body);
   return sendSuccess(res, {
     message: `Table ${table.tableNumber} updated successfully`,
     data: { table },
@@ -47,7 +51,7 @@ export const updateTable = asyncHandler(async (req, res) => {
 });
 
 export const updateTableStatus = asyncHandler(async (req, res) => {
-  const table = await updateTableStatusService(req.params.id, req.body.status, req.user.id, req.ip);
+  const table = await updateTableStatusService(buildTenantScope(req), req.params.id, req.body.status);
   return sendSuccess(res, {
     message: `Table ${table.tableNumber} marked as ${table.status}`,
     data: { table },
@@ -55,7 +59,7 @@ export const updateTableStatus = asyncHandler(async (req, res) => {
 });
 
 export const openSession = asyncHandler(async (req, res) => {
-  const session = await openDiningSession(req.params.id, req.body, req.user.id, req.ip);
+  const session = await openDiningSession(buildTenantScope(req), req.params.id, req.body);
   return sendSuccess(res, {
     statusCode: 201,
     message: `Dining session opened for table ${session.table.tableNumber}`,
@@ -64,7 +68,7 @@ export const openSession = asyncHandler(async (req, res) => {
 });
 
 export const createReservation = asyncHandler(async (req, res) => {
-  const reservation = await createReservationService(req.params.id, req.body, req.user.id, req.ip);
+  const reservation = await createReservationService(buildTenantScope(req), req.params.id, req.body);
   return sendSuccess(res, {
     statusCode: 201,
     message: 'Table reservation created successfully',
@@ -74,10 +78,9 @@ export const createReservation = asyncHandler(async (req, res) => {
 
 export const updateReservationStatus = asyncHandler(async (req, res) => {
   const reservation = await updateReservationStatusService(
+    buildTenantScope(req),
     req.params.reservationId,
-    req.body.status,
-    req.user.id,
-    req.ip
+    req.body.status
   );
   return sendSuccess(res, {
     message: 'Reservation status updated',

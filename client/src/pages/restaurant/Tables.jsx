@@ -57,7 +57,8 @@ const defaultReservationTime = () => {
 };
 
 export function Tables() {
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
+  const canConfigureTables = hasPermission('tables.configure');
   const navigate = useNavigate();
   const [tables, setTables] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -250,7 +251,7 @@ export function Tables() {
             <RefreshCw className="h-4 w-4" />
             Refresh
           </button>
-          {user?.role === ROLES.ADMIN && (
+          {canConfigureTables && (
             <Link to="/admin/tables" className="sd-btn-primary">
               <Settings2 className="h-4 w-4" />
               Configure Tables

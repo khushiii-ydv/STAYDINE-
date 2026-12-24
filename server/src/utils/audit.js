@@ -2,6 +2,8 @@ import { prisma } from '../config/database.js';
 
 export const recordAuditLog = async ({
   tx = prisma,
+  organizationId = null,
+  branchId = null,
   userId = null,
   action,
   entityType,
@@ -12,6 +14,8 @@ export const recordAuditLog = async ({
   try {
     await tx.auditLog.create({
       data: {
+        organizationId,
+        branchId,
         userId,
         action,
         entityType,

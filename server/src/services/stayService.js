@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { calculateNights, parseDateOnly } from '../utils/dateRange.js';
 import { calculateBillTotals } from '../utils/calculateTax.js';
@@ -62,12 +63,11 @@ export const computeBillableNights = (stay, overrideNights = null) => {
   const expectedOut = parseDateOnly(stay.expectedCheckOutDate);
   const actualNights = calculateNights(checkInDay, today);
   const expectedNights = calculateNights(checkInDay, expectedOut);
-  // Minimum 1 billable night for any stay; use max(1, actualNights) or expected if same-day checkout isn't earlier
   return Math.max(1, actualNights || expectedNights || 1);
 };
 
-export const listStays = async ({ status } = {}) => {
-  const where = {};
+export const listStays = async (scope, { status } = {}) => {
+  const where = { ...getBranchWhere(scope) };
   if (status) where.status = status;
 
   const stays = await prisma.guestStay.findMany({
@@ -90,9 +90,9 @@ export const listStays = async ({ status } = {}) => {
   });
 };
 
-export const getStayById = async (id) => {
-  const stay = await prisma.guestStay.findUnique({
-    where: { id },
+export const getStayById = async (scope, id) => {
+  const stay = await prisma.guestStay.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: STAY_FULL_INCLUDE,
   });
 
@@ -103,9 +103,11 @@ export const getStayById = async (id) => {
   return stay;
 };
 
-export const checkInGuest = async (payload, userId, ipAddress) => {
+export const checkInGuest = async (scope, payload) => {
   const stay = await prisma.$transaction(async (tx) => {
-    const room = await tx.room.findUnique({ where: { id: payload.roomId } });
+    const room = await tx.room.findFirst({
+      where: { id: payload.roomId, ...getBranchWhere(scope) },
+    });
     if (!room || !room.isActive) {
       throw new AppError('Selected room not found or inactive.', 404);
     }
@@ -122,7 +124,7 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
     }
 
     const activeStayOnRoom = await tx.guestStay.findFirst({
-      where: { roomId: room.id, status: 'ACTIVE' },
+      where: { organizationId: scope.organizationId, roomId: room.id, status: 'ACTIVE' },
       select: { id: true, stayNumber: true },
     });
 
@@ -144,12 +146,12 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
     let booking = null;
 
     if (payload.bookingId) {
-      booking = await tx.booking.findUnique({
-        where: { id: payload.bookingId },
+      booking = await tx.booking.findFirst({
+        where: { id: payload.bookingId, organizationId: scope.organizationId, branchId: room.branchId },
         include: { stay: true },
       });
       if (!booking) {
-        throw new AppError('Booking not found.', 404);
+        throw new AppError('Booking not found in this branch.', 404);
       }
       if (booking.stay || booking.status === 'CHECKED_IN') {
         throw new AppError('This booking has already been checked in.', 409);
@@ -167,7 +169,9 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
       throw new AppError('A registered guest or valid booking is required for check-in.', 400);
     }
 
-    const guest = await tx.guest.findUnique({ where: { id: guestId } });
+    const guest = await tx.guest.findFirst({
+      where: { id: guestId, organizationId: scope.organizationId },
+    });
     if (!guest) {
       throw new AppError('Guest not found.', 404);
     }
@@ -179,6 +183,7 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
     }
 
     const conflict = await checkRoomConflicts(tx, {
+      organizationId: scope.organizationId,
       roomId: room.id,
       checkInDate: today,
       checkOutDate: expectedCheckOutDate,
@@ -194,11 +199,13 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
 
     const createdStay = await tx.guestStay.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: room.branchId,
         stayNumber: generateReferenceNumber('STY'),
         bookingId: booking?.id || null,
         guestId: guest.id,
         roomId: room.id,
-        checkedInById: userId,
+        checkedInById: scope.userId,
         checkInAt: new Date(),
         expectedCheckOutDate,
         nightlyTariffSnapshot: room.nightlyTariff,
@@ -223,7 +230,9 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: room.branchId,
+      userId: scope.userId,
       action: 'GUEST_CHECKED_IN',
       entityType: 'GuestStay',
       entityId: createdStay.id,
@@ -234,21 +243,37 @@ export const checkInGuest = async (payload, userId, ipAddress) => {
         nightlyTariffSnapshot: room.nightlyTariff.toString(),
         bookingId: booking?.id || null,
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return createdStay;
   });
 
-  emitEvent('room:updated', { roomId: stay.roomId, status: 'OCCUPIED' });
-  emitEvent('stay:updated', { stayId: stay.id, status: 'ACTIVE' });
-  if (stay.bookingId) emitEvent('booking:updated', { bookingId: stay.bookingId });
+  emitEvent(
+    'room:updated',
+    { roomId: stay.roomId, status: 'OCCUPIED' },
+    { organizationId: scope.organizationId, branchId: stay.branchId }
+  );
+  emitEvent(
+    'stay:updated',
+    { stayId: stay.id, status: 'ACTIVE' },
+    { organizationId: scope.organizationId, branchId: stay.branchId }
+  );
+  if (stay.bookingId) {
+    emitEvent(
+      'booking:updated',
+      { bookingId: stay.bookingId },
+      { organizationId: scope.organizationId, branchId: stay.branchId }
+    );
+  }
   return stay;
 };
 
-export const addRoomCharge = async (stayId, data, userId, ipAddress) => {
+export const addRoomCharge = async (scope, stayId, data) => {
   const charge = await prisma.$transaction(async (tx) => {
-    const stay = await tx.guestStay.findUnique({ where: { id: stayId } });
+    const stay = await tx.guestStay.findFirst({
+      where: { id: stayId, ...getBranchWhere(scope) },
+    });
     if (!stay) {
       throw new AppError('Guest stay not found.', 404);
     }
@@ -261,20 +286,24 @@ export const addRoomCharge = async (stayId, data, userId, ipAddress) => {
 
     const created = await tx.roomCharge.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: stay.branchId,
         guestStayId: stayId,
         category: data.category,
         description: data.description,
         quantity: data.quantity,
         unitPrice,
         amount,
-        addedById: userId,
+        addedById: scope.userId,
       },
       include: { addedBy: { select: { id: true, fullName: true } } },
     });
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: stay.branchId,
+      userId: scope.userId,
       action: 'ROOM_CHARGE_ADDED',
       entityType: 'RoomCharge',
       entityId: created.id,
@@ -284,13 +313,17 @@ export const addRoomCharge = async (stayId, data, userId, ipAddress) => {
         description: data.description,
         amount: amount.toString(),
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return created;
   });
 
-  emitEvent('stay:updated', { stayId });
+  emitEvent(
+    'stay:updated',
+    { stayId },
+    { organizationId: scope.organizationId, branchId: charge.branchId }
+  );
   return charge;
 };
 
@@ -360,15 +393,12 @@ const buildStayBillLines = (stay, billableNights) => {
   };
 };
 
-export const previewStayBill = async ({
-  stayId,
-  taxConfigId,
-  discountType,
-  discountValue,
-  billableNightsOverride,
-}) => {
-  const stay = await prisma.guestStay.findUnique({
-    where: { id: stayId },
+export const previewStayBill = async (
+  scope,
+  { stayId, taxConfigId, discountType, discountValue, billableNightsOverride }
+) => {
+  const stay = await prisma.guestStay.findFirst({
+    where: { id: stayId, ...getBranchWhere(scope) },
     include: STAY_FULL_INCLUDE,
   });
 
@@ -381,10 +411,15 @@ export const previewStayBill = async ({
 
   let taxConfig = null;
   if (taxConfigId) {
-    taxConfig = await prisma.taxConfiguration.findUnique({ where: { id: taxConfigId } });
+    taxConfig = await prisma.taxConfiguration.findFirst({
+      where: { id: taxConfigId, organizationId: scope.organizationId },
+    });
+    if (!taxConfig) {
+      throw new AppError('Selected tax configuration was not found.', 404);
+    }
   }
   if (!taxConfig) {
-    taxConfig = await getDefaultTaxForScope('LODGING');
+    taxConfig = await getDefaultTaxForScope(scope.organizationId, 'LODGING');
   }
 
   const totals = calculateBillTotals({
@@ -394,7 +429,7 @@ export const previewStayBill = async ({
     discountValue: discountValue || 0,
   });
 
-  const business = await getAppSettingsMap();
+  const business = await getAppSettingsMap(scope.organizationId);
 
   return {
     stay: {
@@ -443,10 +478,10 @@ export const previewStayBill = async ({
   };
 };
 
-export const generateStayInvoice = async (stayId, payload, user, ipAddress) => {
+export const generateStayInvoice = async (scope, stayId, payload) => {
   const invoice = await prisma.$transaction(async (tx) => {
-    const stay = await tx.guestStay.findUnique({
-      where: { id: stayId },
+    const stay = await tx.guestStay.findFirst({
+      where: { id: stayId, ...getBranchWhere(scope) },
       include: STAY_FULL_INCLUDE,
     });
 
@@ -476,12 +511,14 @@ export const generateStayInvoice = async (stayId, payload, user, ipAddress) => {
 
     let taxConfig = null;
     if (payload.taxConfigId) {
-      taxConfig = await tx.taxConfiguration.findUnique({ where: { id: payload.taxConfigId } });
+      taxConfig = await tx.taxConfiguration.findFirst({
+        where: { id: payload.taxConfigId, organizationId: scope.organizationId },
+      });
       if (!taxConfig || !taxConfig.isActive) {
         throw new AppError('Selected tax configuration is invalid or inactive.', 400);
       }
     } else {
-      taxConfig = await getDefaultTaxForScope('LODGING', tx);
+      taxConfig = await getDefaultTaxForScope(scope.organizationId, 'LODGING', tx);
     }
 
     const totals = calculateBillTotals({
@@ -492,17 +529,19 @@ export const generateStayInvoice = async (stayId, payload, user, ipAddress) => {
     });
 
     enforceDiscountPermission({
-      role: user.role,
+      scope,
       discountAmount: totals.discountAmount,
       subtotal: totals.subtotal,
     });
 
-    const settings = await getAppSettingsMap(tx);
+    const settings = await getAppSettingsMap(scope.organizationId, tx);
     const invoiceNumber = generateInvoiceNumber(settings.invoice_prefix || 'SD');
     const invoiceType = breakdown.roomServiceSubtotal.gt(0) ? 'CONSOLIDATED' : 'LODGING';
 
     const createdInvoice = await tx.invoice.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: stay.branchId,
         invoiceNumber,
         invoiceType,
         guestStayId: stay.id,
@@ -522,19 +561,19 @@ export const generateStayInvoice = async (stayId, payload, user, ipAddress) => {
         paidAmount: new Prisma.Decimal(0),
         balanceAmount: totals.totalAmount,
         status: 'UNPAID',
-        issuedById: user.id,
+        issuedById: scope.userId,
         finalizedAt: new Date(),
         notes: payload.notes || null,
-        items: {
-          create: breakdown.lines,
-        },
+        items: { create: breakdown.lines },
       },
       include: INVOICE_FULL_INCLUDE,
     });
 
     await recordAuditLog({
       tx,
-      userId: user.id,
+      organizationId: scope.organizationId,
+      branchId: stay.branchId,
+      userId: scope.userId,
       action: 'STAY_INVOICE_CREATED',
       entityType: 'Invoice',
       entityId: createdInvoice.id,
@@ -547,20 +586,24 @@ export const generateStayInvoice = async (stayId, payload, user, ipAddress) => {
         totalAmount: totals.totalAmount.toString(),
         managerOverride: Boolean(payload.allowManagerOverride),
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return createdInvoice;
   });
 
-  emitEvent('invoice:updated', { invoiceId: invoice.id, status: invoice.status });
+  emitEvent(
+    'invoice:updated',
+    { invoiceId: invoice.id, status: invoice.status },
+    { organizationId: scope.organizationId, branchId: invoice.branchId }
+  );
   return invoice;
 };
 
-export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
+export const checkOutGuest = async (scope, stayId, payload) => {
   const result = await prisma.$transaction(async (tx) => {
-    const stay = await tx.guestStay.findUnique({
-      where: { id: stayId },
+    const stay = await tx.guestStay.findFirst({
+      where: { id: stayId, ...getBranchWhere(scope) },
       include: STAY_FULL_INCLUDE,
     });
 
@@ -594,12 +637,14 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
     if (!invoice) {
       let taxConfig = null;
       if (payload.taxConfigId) {
-        taxConfig = await tx.taxConfiguration.findUnique({ where: { id: payload.taxConfigId } });
+        taxConfig = await tx.taxConfiguration.findFirst({
+          where: { id: payload.taxConfigId, organizationId: scope.organizationId },
+        });
         if (!taxConfig || !taxConfig.isActive) {
           throw new AppError('Selected tax configuration is invalid or inactive.', 400);
         }
       } else {
-        taxConfig = await getDefaultTaxForScope('LODGING', tx);
+        taxConfig = await getDefaultTaxForScope(scope.organizationId, 'LODGING', tx);
       }
 
       const totals = calculateBillTotals({
@@ -610,17 +655,19 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
       });
 
       enforceDiscountPermission({
-        role: user.role,
+        scope,
         discountAmount: totals.discountAmount,
         subtotal: totals.subtotal,
       });
 
-      const settings = await getAppSettingsMap(tx);
+      const settings = await getAppSettingsMap(scope.organizationId, tx);
       const invoiceNumber = generateInvoiceNumber(settings.invoice_prefix || 'SD');
       const invoiceType = breakdown.roomServiceSubtotal.gt(0) ? 'CONSOLIDATED' : 'LODGING';
 
       invoice = await tx.invoice.create({
         data: {
+          organizationId: scope.organizationId,
+          branchId: stay.branchId,
           invoiceNumber,
           invoiceType,
           guestStayId: stay.id,
@@ -640,7 +687,7 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
           paidAmount: new Prisma.Decimal(0),
           balanceAmount: totals.totalAmount,
           status: 'UNPAID',
-          issuedById: user.id,
+          issuedById: scope.userId,
           finalizedAt: new Date(),
           notes: payload.notes || null,
           items: { create: breakdown.lines },
@@ -649,13 +696,19 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
       });
     }
 
-    // Record any submitted payments (supports split/partial payments)
     let runningPaid = roundMoney(invoice.paidAmount);
     const totalAmount = roundMoney(invoice.totalAmount);
 
     for (const p of payload.payments || []) {
       if (p.idempotencyKey) {
-        const dup = await tx.payment.findUnique({ where: { idempotencyKey: p.idempotencyKey } });
+        const dup = await tx.payment.findUnique({
+          where: {
+            organizationId_idempotencyKey: {
+              organizationId: scope.organizationId,
+              idempotencyKey: p.idempotencyKey,
+            },
+          },
+        });
         if (dup) continue;
       }
 
@@ -670,6 +723,8 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
 
       await tx.payment.create({
         data: {
+          organizationId: scope.organizationId,
+          branchId: stay.branchId,
           paymentNumber: generatePaymentNumber(),
           invoiceId: invoice.id,
           amount: pAmt,
@@ -677,7 +732,7 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
           referenceNumber: p.referenceNumber || null,
           status: 'COMPLETED',
           idempotencyKey: p.idempotencyKey || null,
-          receivedById: user.id,
+          receivedById: scope.userId,
         },
       });
 
@@ -709,9 +764,9 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
       include: INVOICE_FULL_INCLUDE,
     });
 
-    // Close all room service orders so they are never double-billed
     await tx.restaurantOrder.updateMany({
       where: {
+        organizationId: scope.organizationId,
         guestStayId: stay.id,
         status: { not: 'CANCELLED' },
       },
@@ -723,7 +778,7 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
       data: {
         status: 'CHECKED_OUT',
         actualCheckOutAt: new Date(),
-        checkedOutById: user.id,
+        checkedOutById: scope.userId,
       },
     });
 
@@ -734,7 +789,6 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
       });
     }
 
-    // Critical Rule (Section 5.6): Mark room as HOUSEKEEPING, NOT Vacant
     await tx.room.update({
       where: { id: stay.roomId },
       data: { status: 'HOUSEKEEPING' },
@@ -742,7 +796,9 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId: user.id,
+      organizationId: scope.organizationId,
+      branchId: stay.branchId,
+      userId: scope.userId,
       action: 'GUEST_CHECKED_OUT',
       entityType: 'GuestStay',
       entityId: stay.id,
@@ -754,14 +810,26 @@ export const checkOutGuest = async (stayId, payload, user, ipAddress) => {
         paidAmount: runningPaid.toString(),
         managerOverride: Boolean(payload.allowManagerOverride),
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
-    return { stay: updatedStay, invoice: updatedInvoice, roomId: stay.roomId };
+    return { stay: updatedStay, invoice: updatedInvoice, roomId: stay.roomId, branchId: stay.branchId };
   });
 
-  emitEvent('room:updated', { roomId: result.roomId, status: 'HOUSEKEEPING' });
-  emitEvent('stay:updated', { stayId, status: 'CHECKED_OUT' });
-  emitEvent('invoice:updated', { invoiceId: result.invoice.id, status: result.invoice.status });
+  emitEvent(
+    'room:updated',
+    { roomId: result.roomId, status: 'HOUSEKEEPING' },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
+  emitEvent(
+    'stay:updated',
+    { stayId, status: 'CHECKED_OUT' },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
+  emitEvent(
+    'invoice:updated',
+    { invoiceId: result.invoice.id, status: result.invoice.status },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
   return { stay: result.stay, invoice: result.invoice };
 };

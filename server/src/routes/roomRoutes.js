@@ -7,7 +7,7 @@ import {
   updateRoomStatus,
 } from '../controllers/roomController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 import { validateBody } from '../middleware/validateMiddleware.js';
 import {
   createRoomSchema,
@@ -17,13 +17,17 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
-router.use(authorize(ROLES.ADMIN, ROLES.RECEPTIONIST));
+router.use(authenticate, requireActiveTenant);
 
-router.get('/', getRooms);
-router.get('/:id', getRoom);
-router.post('/', authorize(ROLES.ADMIN), validateBody(createRoomSchema), createRoom);
-router.put('/:id', authorize(ROLES.ADMIN), validateBody(updateRoomSchema), updateRoom);
-router.patch('/:id/status', validateBody(updateRoomStatusSchema), updateRoomStatus);
+router.get('/', requirePermission('rooms.view', 'rooms.status', 'rooms.configure', 'room_service.manage'), getRooms);
+router.get('/:id', requirePermission('rooms.view', 'rooms.status', 'rooms.configure', 'room_service.manage'), getRoom);
+router.post('/', requirePermission('rooms.configure'), validateBody(createRoomSchema), createRoom);
+router.put('/:id', requirePermission('rooms.configure'), validateBody(updateRoomSchema), updateRoom);
+router.patch(
+  '/:id/status',
+  requirePermission('rooms.status', 'rooms.configure'),
+  validateBody(updateRoomStatusSchema),
+  updateRoomStatus
+);
 
 export default router;

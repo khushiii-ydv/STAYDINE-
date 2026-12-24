@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { calculateBillTotals } from '../utils/calculateTax.js';
 import { generateInvoiceNumber } from '../utils/generateInvoiceNumber.js';
@@ -38,28 +39,48 @@ export const INVOICE_FULL_INCLUDE = {
   },
 };
 
-export const enforceDiscountPermission = ({ role, discountAmount, subtotal }) => {
+export const enforceDiscountPermission = ({ scope, role, discountAmount, subtotal }) => {
   const safeDiscount = roundMoney(discountAmount || 0);
   if (safeDiscount.lte(0)) return;
 
-  if (role === 'WAITER') {
-    throw new AppError('Waiters are not permitted to apply discounts. Ask a manager or admin.', 403);
+  if (scope?.roleKey === 'BUSINESS_OWNER' || scope?.permissions?.has('billing.discount_full')) {
+    return;
   }
 
-  if (role === 'RECEPTIONIST') {
+  if (scope?.permissions?.has('billing.discount_limited')) {
     const maxAllowed = roundMoney(roundMoney(subtotal).mul(0.1));
     if (safeDiscount.gt(maxAllowed)) {
       throw new AppError(
-        'Receptionists can apply discounts up to 10%. Larger discounts require an Administrator.',
+        'Your role can apply discounts up to 10%. Larger discounts require a Business Owner.',
         403
       );
     }
+    return;
   }
+
+  // Fallback for legacy role string if scope wasn't supplied
+  if (!scope && role === 'ADMIN') return;
+  if (!scope && role === 'RECEPTIONIST') {
+    const maxAllowed = roundMoney(roundMoney(subtotal).mul(0.1));
+    if (safeDiscount.gt(maxAllowed)) {
+      throw new AppError(
+        'Receptionists can apply discounts up to 10%. Larger discounts require a Business Owner.',
+        403
+      );
+    }
+    return;
+  }
+
+  throw new AppError(
+    'You do not have permission to apply discounts. Ask a manager or owner.',
+    403
+  );
 };
 
-export const listBillableRestaurantSessions = async () => {
+export const listBillableRestaurantSessions = async (scope) => {
   const sessions = await prisma.diningSession.findMany({
     where: {
+      ...getBranchWhere(scope),
       status: { in: ['OPEN', 'BILLED'] },
     },
     include: {
@@ -102,14 +123,12 @@ export const listBillableRestaurantSessions = async () => {
   });
 };
 
-export const previewRestaurantBill = async ({
-  sessionId,
-  taxConfigId,
-  discountType,
-  discountValue,
-}) => {
-  const session = await prisma.diningSession.findUnique({
-    where: { id: sessionId },
+export const previewRestaurantBill = async (
+  scope,
+  { sessionId, taxConfigId, discountType, discountValue }
+) => {
+  const session = await prisma.diningSession.findFirst({
+    where: { id: sessionId, ...getBranchWhere(scope) },
     include: {
       table: true,
       orders: {
@@ -129,10 +148,15 @@ export const previewRestaurantBill = async ({
 
   let taxConfig = null;
   if (taxConfigId) {
-    taxConfig = await prisma.taxConfiguration.findUnique({ where: { id: taxConfigId } });
+    taxConfig = await prisma.taxConfiguration.findFirst({
+      where: { id: taxConfigId, organizationId: scope.organizationId },
+    });
+    if (!taxConfig) {
+      throw new AppError('Selected tax configuration was not found.', 404);
+    }
   }
   if (!taxConfig) {
-    taxConfig = await getDefaultTaxForScope('RESTAURANT');
+    taxConfig = await getDefaultTaxForScope(scope.organizationId, 'RESTAURANT');
   }
 
   const lineItems = session.orders.flatMap((order) =>
@@ -156,7 +180,7 @@ export const previewRestaurantBill = async ({
     discountValue: discountValue || 0,
   });
 
-  const business = await getAppSettingsMap();
+  const business = await getAppSettingsMap(scope.organizationId);
 
   return {
     session: {
@@ -183,10 +207,10 @@ export const previewRestaurantBill = async ({
   };
 };
 
-export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddress) => {
+export const generateRestaurantInvoice = async (scope, sessionId, payload) => {
   const invoice = await prisma.$transaction(async (tx) => {
-    const session = await tx.diningSession.findUnique({
-      where: { id: sessionId },
+    const session = await tx.diningSession.findFirst({
+      where: { id: sessionId, ...getBranchWhere(scope) },
       include: {
         table: true,
         orders: {
@@ -230,12 +254,14 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
 
     let taxConfig = null;
     if (payload.taxConfigId) {
-      taxConfig = await tx.taxConfiguration.findUnique({ where: { id: payload.taxConfigId } });
+      taxConfig = await tx.taxConfiguration.findFirst({
+        where: { id: payload.taxConfigId, organizationId: scope.organizationId },
+      });
       if (!taxConfig || !taxConfig.isActive) {
         throw new AppError('Selected tax configuration is invalid or inactive.', 400);
       }
     } else {
-      taxConfig = await getDefaultTaxForScope('RESTAURANT', tx);
+      taxConfig = await getDefaultTaxForScope(scope.organizationId, 'RESTAURANT', tx);
     }
 
     const subtotal = sumMoney(allItems.map((i) => i.lineTotal));
@@ -247,16 +273,18 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
     });
 
     enforceDiscountPermission({
-      role: user.role,
+      scope,
       discountAmount: totals.discountAmount,
       subtotal: totals.subtotal,
     });
 
-    const settings = await getAppSettingsMap(tx);
+    const settings = await getAppSettingsMap(scope.organizationId, tx);
     const invoiceNumber = generateInvoiceNumber(settings.invoice_prefix || 'SD');
 
     const createdInvoice = await tx.invoice.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: session.branchId,
         invoiceNumber,
         invoiceType: 'RESTAURANT',
         diningSessionId: session.id,
@@ -275,7 +303,7 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
         paidAmount: new Prisma.Decimal(0),
         balanceAmount: totals.totalAmount,
         status: totals.totalAmount.lte(0) ? 'PAID' : 'UNPAID',
-        issuedById: user.id,
+        issuedById: scope.userId,
         finalizedAt: new Date(),
         notes: payload.notes || null,
         items: {
@@ -295,6 +323,7 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
 
     await tx.restaurantOrder.updateMany({
       where: {
+        organizationId: scope.organizationId,
         diningSessionId: session.id,
         status: { not: 'CANCELLED' },
       },
@@ -304,7 +333,7 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
     if (totals.totalAmount.lte(0)) {
       await tx.diningSession.update({
         where: { id: session.id },
-        data: { status: 'CLOSED', endedAt: new Date(), closedById: user.id },
+        data: { status: 'CLOSED', endedAt: new Date(), closedById: scope.userId },
       });
       await tx.restaurantTable.update({
         where: { id: session.tableId },
@@ -319,7 +348,9 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
 
     await recordAuditLog({
       tx,
-      userId: user.id,
+      organizationId: scope.organizationId,
+      branchId: session.branchId,
+      userId: scope.userId,
       action: 'RESTAURANT_INVOICE_CREATED',
       entityType: 'Invoice',
       entityId: createdInvoice.id,
@@ -330,27 +361,32 @@ export const generateRestaurantInvoice = async (sessionId, payload, user, ipAddr
         discountAmount: totals.discountAmount.toString(),
         taxRate: totals.taxRateSnapshot.toString(),
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return createdInvoice;
   });
 
-  emitEvent('invoice:updated', { invoiceId: invoice.id, status: invoice.status });
-  emitEvent('table:updated', { tableId: invoice.diningSession?.table?.id });
+  emitEvent(
+    'invoice:updated',
+    { invoiceId: invoice.id, status: invoice.status },
+    { organizationId: scope.organizationId, branchId: invoice.branchId }
+  );
+  if (invoice.diningSession?.table?.id) {
+    emitEvent(
+      'table:updated',
+      { tableId: invoice.diningSession.table.id },
+      { organizationId: scope.organizationId, branchId: invoice.branchId }
+    );
+  }
   return invoice;
 };
 
-export const listInvoices = async ({
-  invoiceType,
-  status,
-  search,
-  fromDate,
-  toDate,
-  page = 1,
-  limit = 25,
-} = {}) => {
-  const where = {};
+export const listInvoices = async (
+  scope,
+  { invoiceType, status, search, fromDate, toDate, page = 1, limit = 25 } = {}
+) => {
+  const where = { ...getBranchWhere(scope) };
   if (invoiceType) where.invoiceType = invoiceType;
   if (status) where.status = status;
 
@@ -405,9 +441,9 @@ export const listInvoices = async ({
   };
 };
 
-export const getInvoiceById = async (id) => {
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
+export const getInvoiceById = async (scope, id) => {
+  const invoice = await prisma.invoice.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: INVOICE_FULL_INCLUDE,
   });
 
@@ -415,6 +451,6 @@ export const getInvoiceById = async (id) => {
     throw new AppError('Invoice not found.', 404);
   }
 
-  const business = await getAppSettingsMap();
+  const business = await getAppSettingsMap(scope.organizationId);
   return { invoice, business };
 };

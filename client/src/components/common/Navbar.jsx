@@ -2,7 +2,7 @@ import { Menu, Calendar, LogOut } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { ROLE_LABELS } from '../../utils/roles.js';
+import { formatRoleLabel } from '../../utils/roles.js';
 import { NAVIGATION_SECTIONS } from '../../utils/navigation.js';
 
 const getPageTitle = (pathname) => {
@@ -29,7 +29,7 @@ const getPageTitle = (pathname) => {
 };
 
 export function Navbar({ onOpenMobileMenu }) {
-  const { user, logout, memberships, activeOrganization, activeBranch, switchContext } = useAuth();
+  const { user, activeRole, logout, memberships, activeOrganization, activeBranch, switchContext } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -145,7 +145,7 @@ export function Navbar({ onOpenMobileMenu }) {
             <div className="hidden text-left leading-tight md:block">
               <p className="text-xs font-semibold text-espresso">{user.fullName}</p>
               <p className="text-[11px] text-espresso-muted">
-                {ROLE_LABELS[user.role] || user.role}
+                {formatRoleLabel(activeRole, user.role)}
               </p>
             </div>
           </div>

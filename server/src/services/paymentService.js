@@ -1,5 +1,6 @@
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { generatePaymentNumber } from '../utils/generateInvoiceNumber.js';
 import { roundMoney, toDecimal } from '../utils/money.js';
@@ -7,14 +8,17 @@ import { recordAuditLog } from '../utils/audit.js';
 import { INVOICE_FULL_INCLUDE } from './billingService.js';
 
 export const recordPayment = async (
-  { invoiceId, amount, method, referenceNumber, notes, idempotencyKey },
-  userId,
-  ipAddress
+  scope,
+  { invoiceId, amount, method, referenceNumber, notes, idempotencyKey }
 ) => {
-  // Prevent duplicate payment processing on retries or double-clicks
   if (idempotencyKey) {
     const existingPayment = await prisma.payment.findUnique({
-      where: { idempotencyKey },
+      where: {
+        organizationId_idempotencyKey: {
+          organizationId: scope.organizationId,
+          idempotencyKey,
+        },
+      },
       include: {
         invoice: { include: INVOICE_FULL_INCLUDE },
         receivedBy: { select: { id: true, fullName: true } },
@@ -30,15 +34,11 @@ export const recordPayment = async (
   }
 
   const result = await prisma.$transaction(async (tx) => {
-    const invoice = await tx.invoice.findUnique({
-      where: { id: invoiceId },
+    const invoice = await tx.invoice.findFirst({
+      where: { id: invoiceId, ...getBranchWhere(scope) },
       include: {
-        diningSession: {
-          include: { table: true },
-        },
-        guestStay: {
-          include: { room: true },
-        },
+        diningSession: { include: { table: true } },
+        guestStay: { include: { room: true } },
       },
     });
 
@@ -70,6 +70,8 @@ export const recordPayment = async (
 
     const payment = await tx.payment.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: invoice.branchId,
         paymentNumber: generatePaymentNumber(),
         invoiceId,
         amount: paymentAmount,
@@ -77,7 +79,7 @@ export const recordPayment = async (
         referenceNumber: referenceNumber || null,
         status: 'COMPLETED',
         idempotencyKey: idempotencyKey || null,
-        receivedById: userId,
+        receivedById: scope.userId,
         notes: notes || null,
       },
       include: {
@@ -101,17 +103,13 @@ export const recordPayment = async (
 
     let tableIdToNotify = null;
 
-    // Critical Business Rule (Section 4.5):
-    // After successful full settlement of a restaurant invoice:
-    // 1. Close the dining session.
-    // 2. Mark the table as NEEDS_CLEANING (NOT Available).
     if (newStatus === 'PAID' && invoice.invoiceType === 'RESTAURANT' && invoice.diningSession) {
       await tx.diningSession.update({
         where: { id: invoice.diningSession.id },
         data: {
           status: 'CLOSED',
           endedAt: new Date(),
-          closedById: userId,
+          closedById: scope.userId,
         },
       });
 
@@ -125,7 +123,9 @@ export const recordPayment = async (
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: invoice.branchId,
+      userId: scope.userId,
       action: 'PAYMENT_RECORDED',
       entityType: 'Payment',
       entityId: payment.id,
@@ -136,22 +136,24 @@ export const recordPayment = async (
         method,
         invoiceStatus: newStatus,
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
-    return { payment, invoice: updatedInvoice, tableIdToNotify };
+    return { payment, invoice: updatedInvoice, tableIdToNotify, branchId: invoice.branchId };
   });
 
-  emitEvent('invoice:updated', {
-    invoiceId: result.invoice.id,
-    status: result.invoice.status,
-  });
+  emitEvent(
+    'invoice:updated',
+    { invoiceId: result.invoice.id, status: result.invoice.status },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
 
   if (result.tableIdToNotify) {
-    emitEvent('table:updated', {
-      tableId: result.tableIdToNotify,
-      status: 'NEEDS_CLEANING',
-    });
+    emitEvent(
+      'table:updated',
+      { tableId: result.tableIdToNotify, status: 'NEEDS_CLEANING' },
+      { organizationId: scope.organizationId, branchId: result.branchId }
+    );
   }
 
   return {
@@ -161,16 +163,11 @@ export const recordPayment = async (
   };
 };
 
-export const listPayments = async ({
-  method,
-  status,
-  search,
-  fromDate,
-  toDate,
-  page = 1,
-  limit = 25,
-} = {}) => {
-  const where = {};
+export const listPayments = async (
+  scope,
+  { method, status, search, fromDate, toDate, page = 1, limit = 25 } = {}
+) => {
+  const where = { ...getBranchWhere(scope) };
   if (method) where.method = method;
   if (status) where.status = status;
 
@@ -232,9 +229,9 @@ export const listPayments = async ({
   };
 };
 
-export const getPaymentById = async (id) => {
-  const payment = await prisma.payment.findUnique({
-    where: { id },
+export const getPaymentById = async (scope, id) => {
+  const payment = await prisma.payment.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: {
       receivedBy: { select: { id: true, fullName: true } },
       invoice: { include: INVOICE_FULL_INCLUDE },

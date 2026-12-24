@@ -26,8 +26,8 @@ import { StatusBadge } from '../../components/common/StatusBadge.jsx';
 const PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'OTHER'];
 
 export function RestaurantBilling() {
-  const { user } = useAuth();
-  const canDiscount = user?.role === ROLES.ADMIN || user?.role === ROLES.RECEPTIONIST;
+  const { hasPermission } = useAuth();
+  const canDiscount = hasPermission(['billing.discount_limited', 'billing.discount_full']);
 
   const [sessions, setSessions] = useState([]);
   const [taxes, setTaxes] = useState([]);

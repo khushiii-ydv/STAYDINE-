@@ -40,8 +40,8 @@ const shortDay = (iso) => {
 };
 
 export function Dashboard() {
-  const { user } = useAuth();
-  const isManager = user?.role === ROLES.ADMIN || user?.role === ROLES.RECEPTIONIST;
+  const { user, activeRole, hasPermission } = useAuth();
+  const isManager = hasPermission('reports.view');
 
   const [stats, setStats] = useState(null);
   const [revenueData, setRevenueData] = useState(null);
@@ -93,7 +93,7 @@ export function Dashboard() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-terracotta">
-            {ROLE_LABELS[user?.role] || user?.role}
+            {activeRole?.name || ROLE_LABELS[user?.role] || user?.role}
           </p>
           <h2 className="font-display text-3xl text-espresso">Welcome back, {user?.fullName}</h2>
           <p className="mt-1 text-sm text-espresso-muted">

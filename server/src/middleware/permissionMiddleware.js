@@ -94,3 +94,62 @@ export const getBranchScopeWhere = (req) => {
     branchId: { in: req.activeMembership.branches.map((b) => b.id) },
   };
 };
+
+/**
+ * Builds a verified tenant context object from the authenticated request.
+ * Never reads organizationId or branchId from request bodies/queries.
+ */
+export const buildTenantScope = (req) => {
+  if (!req.activeOrganization || !req.activeMembership) {
+    throw new AppError('Active organization context is required.', 403);
+  }
+  const allowedBranchIds = req.activeMembership.allBranches
+    ? null
+    : req.activeMembership.branches.map((b) => b.id);
+
+  return {
+    organizationId: req.activeOrganization.id,
+    branchId: req.activeBranch?.id || null,
+    allowedBranchIds,
+    allBranches: Boolean(req.activeMembership.allBranches),
+    roleKey: req.activeMembership.roleKey,
+    permissions: req.permissions || new Set(),
+    userId: req.user.id,
+    ipAddress: req.ip,
+  };
+};
+
+export const getOrgWhere = (scope) => ({
+  organizationId: scope.organizationId,
+});
+
+export const getBranchWhere = (scope) => {
+  if (scope.branchId) {
+    return { organizationId: scope.organizationId, branchId: scope.branchId };
+  }
+  if (scope.allBranches) {
+    return { organizationId: scope.organizationId };
+  }
+  return {
+    organizationId: scope.organizationId,
+    branchId: { in: scope.allowedBranchIds || [] },
+  };
+};
+
+export const requireBranchIdForWrite = (scope) => {
+  if (!scope?.branchId) {
+    throw new AppError('Please select an active branch before creating or modifying records.', 400);
+  }
+  if (!scope.allBranches && !(scope.allowedBranchIds || []).includes(scope.branchId)) {
+    throw new AppError('You do not have write access to the selected branch.', 403);
+  }
+  return scope.branchId;
+};
+
+export const isEntityInScope = (scope, entity, { branchScoped = true } = {}) => {
+  if (!entity || entity.organizationId !== scope.organizationId) return false;
+  if (!branchScoped) return true;
+  if (scope.branchId) return entity.branchId === scope.branchId;
+  if (scope.allBranches) return true;
+  return (scope.allowedBranchIds || []).includes(entity.branchId);
+};

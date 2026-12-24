@@ -10,7 +10,7 @@ import {
   updateTableStatus,
 } from '../controllers/tableController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 import { validateBody } from '../middleware/validateMiddleware.js';
 import {
   createTableReservationSchema,
@@ -23,17 +23,33 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireActiveTenant);
 
-router.get('/', getTables);
-router.get('/:id', getTable);
-router.post('/', authorize(ROLES.ADMIN), validateBody(createTableSchema), createTable);
-router.put('/:id', authorize(ROLES.ADMIN), validateBody(updateTableSchema), updateTable);
-router.patch('/:id/status', validateBody(updateTableStatusSchema), updateTableStatus);
-router.post('/:id/open-session', validateBody(openSessionSchema), openSession);
-router.post('/:id/reservations', validateBody(createTableReservationSchema), createReservation);
+router.get('/', requirePermission('tables.view', 'tables.manage', 'tables.configure'), getTables);
+router.get('/:id', requirePermission('tables.view', 'tables.manage', 'tables.configure'), getTable);
+router.post('/', requirePermission('tables.configure'), validateBody(createTableSchema), createTable);
+router.put('/:id', requirePermission('tables.configure'), validateBody(updateTableSchema), updateTable);
+router.patch(
+  '/:id/status',
+  requirePermission('tables.manage'),
+  validateBody(updateTableStatusSchema),
+  updateTableStatus
+);
+router.post(
+  '/:id/open-session',
+  requirePermission('tables.manage'),
+  validateBody(openSessionSchema),
+  openSession
+);
+router.post(
+  '/:id/reservations',
+  requirePermission('tables.manage'),
+  validateBody(createTableReservationSchema),
+  createReservation
+);
 router.patch(
   '/reservations/:reservationId',
+  requirePermission('tables.manage'),
   validateBody(updateReservationStatusSchema),
   updateReservationStatus
 );

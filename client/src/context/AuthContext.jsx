@@ -129,13 +129,17 @@ export function AuthProvider({ children }) {
   );
 
   const hasPermission = useCallback(
-    (permissionKey) => {
+    (permissionKeyOrList) => {
       if (!user) return false;
-      if (user.isPlatformAdmin) return true;
-      if (!permissionKey) return true;
-      return permissions.includes(permissionKey);
+      if (user.isPlatformAdmin || activeRole?.key === 'BUSINESS_OWNER') return true;
+      if (!permissionKeyOrList) return true;
+      if (Array.isArray(permissionKeyOrList)) {
+        if (permissionKeyOrList.length === 0) return true;
+        return permissionKeyOrList.some((perm) => permissions.includes(perm));
+      }
+      return permissions.includes(permissionKeyOrList);
     },
-    [user, permissions]
+    [user, activeRole, permissions]
   );
 
   const value = useMemo(

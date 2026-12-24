@@ -1,8 +1,9 @@
 import { asyncHandler, sendSuccess } from '../utils/apiResponse.js';
+import { buildTenantScope } from '../middleware/permissionMiddleware.js';
 import { getPaymentById, listPayments, recordPayment } from '../services/paymentService.js';
 
 export const createPayment = asyncHandler(async (req, res) => {
-  const result = await recordPayment(req.body, req.user.id, req.ip);
+  const result = await recordPayment(buildTenantScope(req), req.body);
 
   return sendSuccess(res, {
     statusCode: result.duplicatePrevented ? 200 : 201,
@@ -15,7 +16,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
 export const getPayments = asyncHandler(async (req, res) => {
   const { method, status, search, fromDate, toDate, page, limit } = req.query;
-  const result = await listPayments({
+  const result = await listPayments(buildTenantScope(req), {
     method: method || undefined,
     status: status || undefined,
     search: search || undefined,
@@ -33,7 +34,7 @@ export const getPayments = asyncHandler(async (req, res) => {
 });
 
 export const getPayment = asyncHandler(async (req, res) => {
-  const payment = await getPaymentById(req.params.id);
+  const payment = await getPaymentById(buildTenantScope(req), req.params.id);
   return sendSuccess(res, {
     message: 'Payment fetched successfully',
     data: { payment },

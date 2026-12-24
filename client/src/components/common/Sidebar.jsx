@@ -3,12 +3,16 @@ import { UtensilsCrossed, LogOut, ChevronLeft, ChevronRight, X, Shield } from 'l
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getVisibleNavigation } from '../../utils/navigation.js';
-import { ROLE_LABELS } from '../../utils/roles.js';
+import { formatRoleLabel } from '../../utils/roles.js';
 
 export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
-  const { user, logout } = useAuth();
+  const { user, activeRole, permissions, logout } = useAuth();
   const navigate = useNavigate();
-  const sections = getVisibleNavigation(user?.role);
+  const sections = getVisibleNavigation({
+    roleKey: activeRole?.key,
+    permissions,
+    isPlatformAdmin: user?.isPlatformAdmin,
+  });
 
   const handleLogout = async () => {
     await logout();
@@ -115,7 +119,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
             <div className="mb-2 rounded-xl bg-ivory/5 px-3 py-2.5">
               <p className="truncate text-sm font-medium text-ivory">{user.fullName}</p>
               <p className="truncate text-xs text-ivory/60">
-                {ROLE_LABELS[user.role] || user.role}
+                {formatRoleLabel(activeRole, user.role)}
               </p>
             </div>
           )}

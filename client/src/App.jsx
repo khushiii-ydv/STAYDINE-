@@ -42,7 +42,7 @@ import { PlatformUsers } from './pages/platform/PlatformUsers.jsx';
 import { PlatformSubscriptions } from './pages/platform/PlatformSubscriptions.jsx';
 import { PlatformAuditLogs } from './pages/platform/PlatformAuditLogs.jsx';
 import { NotFound } from './pages/NotFound.jsx';
-import { ADMIN_ONLY, ALL_ROLES, MANAGEMENT_ROLES, RESTAURANT_ROLES } from './utils/roles.js';
+import { ALL_ROLES } from './utils/roles.js';
 
 function App() {
   return (
@@ -74,11 +74,11 @@ function App() {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
 
-            {/* Phase 3: Restaurant Operations */}
+            {/* Restaurant Operations */}
             <Route
               path="/restaurant/tables"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['tables.view', 'tables.manage', 'tables.configure']}>
                   <Tables />
                 </ProtectedRoute>
               }
@@ -86,7 +86,7 @@ function App() {
             <Route
               path="/restaurant/tables/:id"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['tables.view', 'tables.manage', 'tables.configure']}>
                   <TableDetails />
                 </ProtectedRoute>
               }
@@ -94,7 +94,7 @@ function App() {
             <Route
               path="/restaurant/orders"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['orders.view', 'orders.manage']}>
                   <OrderManagement />
                 </ProtectedRoute>
               }
@@ -102,7 +102,7 @@ function App() {
             <Route
               path="/restaurant/kitchen"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['kot.view', 'kot.send', 'kot.update']}>
                   <KitchenDisplay />
                 </ProtectedRoute>
               }
@@ -110,7 +110,7 @@ function App() {
             <Route
               path="/restaurant/menu"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['menu.manage']}>
                   <MenuManagement />
                 </ProtectedRoute>
               }
@@ -118,27 +118,27 @@ function App() {
             <Route
               path="/admin/tables"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['tables.configure']}>
                   <TableConfiguration />
                 </ProtectedRoute>
               }
             />
 
-            {/* Phase 4: Restaurant Billing */}
+            {/* Restaurant Billing */}
             <Route
               path="/billing/restaurant"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['billing.restaurant']}>
                   <RestaurantBilling />
                 </ProtectedRoute>
               }
             />
 
-            {/* Phase 5 & 6: Lodging Operations */}
+            {/* Lodging Operations */}
             <Route
               path="/rooms"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['rooms.view', 'rooms.status', 'rooms.configure']}>
                   <RoomGrid />
                 </ProtectedRoute>
               }
@@ -146,7 +146,7 @@ function App() {
             <Route
               path="/rooms/check-in"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['stays.manage']}>
                   <CheckIn />
                 </ProtectedRoute>
               }
@@ -154,7 +154,7 @@ function App() {
             <Route
               path="/rooms/room-service"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute requiredPermissions={['room_service.manage']}>
                   <RoomService />
                 </ProtectedRoute>
               }
@@ -162,7 +162,7 @@ function App() {
             <Route
               path="/rooms/check-out/:stayId"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['stays.manage']}>
                   <CheckOut />
                 </ProtectedRoute>
               }
@@ -170,7 +170,7 @@ function App() {
             <Route
               path="/rooms/:id"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['rooms.view', 'rooms.status', 'rooms.configure']}>
                   <RoomDetails />
                 </ProtectedRoute>
               }
@@ -178,7 +178,7 @@ function App() {
             <Route
               path="/admin/rooms"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['rooms.configure']}>
                   <RoomConfiguration />
                 </ProtectedRoute>
               }
@@ -186,7 +186,7 @@ function App() {
             <Route
               path="/bookings"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['bookings.view', 'bookings.manage']}>
                   <BookingManagement />
                 </ProtectedRoute>
               }
@@ -194,7 +194,7 @@ function App() {
             <Route
               path="/guests"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['guests.view', 'guests.manage']}>
                   <GuestList />
                 </ProtectedRoute>
               }
@@ -202,17 +202,19 @@ function App() {
             <Route
               path="/guests/:id"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['guests.view', 'guests.manage']}>
                   <GuestDetails />
                 </ProtectedRoute>
               }
             />
 
-            {/* Phase 4 & 6: Centralized Billing */}
+            {/* Centralized Billing */}
             <Route
               path="/billing"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute
+                  requiredPermissions={['billing.view', 'billing.restaurant', 'billing.lodging']}
+                >
                   <InvoiceList />
                 </ProtectedRoute>
               }
@@ -220,7 +222,9 @@ function App() {
             <Route
               path="/billing/invoices/:id"
               element={
-                <ProtectedRoute allowedRoles={RESTAURANT_ROLES}>
+                <ProtectedRoute
+                  requiredPermissions={['billing.view', 'billing.restaurant', 'billing.lodging']}
+                >
                   <InvoiceDetails />
                 </ProtectedRoute>
               }
@@ -228,27 +232,27 @@ function App() {
             <Route
               path="/billing/payments"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['payments.view', 'payments.collect']}>
                   <PaymentHistory />
                 </ProtectedRoute>
               }
             />
 
-            {/* Phase 7: Analytics & Reports */}
+            {/* Analytics & Reports */}
             <Route
               path="/reports"
               element={
-                <ProtectedRoute allowedRoles={MANAGEMENT_ROLES}>
+                <ProtectedRoute requiredPermissions={['reports.view']}>
                   <Reports />
                 </ProtectedRoute>
               }
             />
 
-            {/* Admin Modules */}
+            {/* Administration Modules */}
             <Route
               path="/admin/branches"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['branches.view', 'branches.manage']}>
                   <BranchManagement />
                 </ProtectedRoute>
               }
@@ -256,7 +260,7 @@ function App() {
             <Route
               path="/admin/staff"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['staff.view', 'staff.manage']}>
                   <StaffManagement />
                 </ProtectedRoute>
               }
@@ -264,7 +268,7 @@ function App() {
             <Route
               path="/admin/settings"
               element={
-                <ProtectedRoute allowedRoles={ADMIN_ONLY}>
+                <ProtectedRoute requiredPermissions={['settings.manage', 'organization.manage']}>
                   <Settings />
                 </ProtectedRoute>
               }

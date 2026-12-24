@@ -3,14 +3,17 @@ import { AppError } from '../utils/apiResponse.js';
 import { roundMoney } from '../utils/money.js';
 import { recordAuditLog } from '../utils/audit.js';
 
-// Categories
-export const listCategories = async ({ includeInactive = false } = {}) => {
+// Categories (organization-scoped)
+export const listCategories = async (scope, { includeInactive = false } = {}) => {
   return prisma.menuCategory.findMany({
-    where: includeInactive ? {} : { isActive: true },
+    where: {
+      organizationId: scope.organizationId,
+      ...(includeInactive ? {} : { isActive: true }),
+    },
     include: {
       _count: {
         select: {
-          items: { where: { isActive: true } },
+          items: { where: { isActive: true, organizationId: scope.organizationId } },
         },
       },
     },
@@ -18,9 +21,10 @@ export const listCategories = async ({ includeInactive = false } = {}) => {
   });
 };
 
-export const createCategory = async (data, userId, ipAddress) => {
+export const createCategory = async (scope, data) => {
   const category = await prisma.menuCategory.create({
     data: {
+      organizationId: scope.organizationId,
       name: data.name,
       description: data.description || null,
       sortOrder: data.sortOrder ?? 0,
@@ -28,19 +32,22 @@ export const createCategory = async (data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_CATEGORY_CREATED',
     entityType: 'MenuCategory',
     entityId: category.id,
     metadata: { name: category.name },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return category;
 };
 
-export const updateCategory = async (id, data, userId, ipAddress) => {
-  const existing = await prisma.menuCategory.findUnique({ where: { id } });
+export const updateCategory = async (scope, id, data) => {
+  const existing = await prisma.menuCategory.findFirst({
+    where: { id, organizationId: scope.organizationId },
+  });
   if (!existing) {
     throw new AppError('Menu category not found.', 404);
   }
@@ -56,20 +63,21 @@ export const updateCategory = async (id, data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_CATEGORY_UPDATED',
     entityType: 'MenuCategory',
     entityId: id,
     metadata: data,
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return category;
 };
 
-export const deleteCategory = async (id, userId, ipAddress) => {
-  const existing = await prisma.menuCategory.findUnique({
-    where: { id },
+export const deleteCategory = async (scope, id) => {
+  const existing = await prisma.menuCategory.findFirst({
+    where: { id, organizationId: scope.organizationId },
     include: { _count: { select: { items: true } } },
   });
 
@@ -87,24 +95,22 @@ export const deleteCategory = async (id, userId, ipAddress) => {
   await prisma.menuCategory.delete({ where: { id } });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_CATEGORY_DELETED',
     entityType: 'MenuCategory',
     entityId: id,
     metadata: { name: existing.name },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 };
 
-// Menu Items
-export const listMenuItems = async ({
-  categoryId,
-  search,
-  availableOnly = false,
-  vegOnly = false,
-  includeInactive = false,
-} = {}) => {
-  const where = {};
+// Menu Items (organization-scoped)
+export const listMenuItems = async (
+  scope,
+  { categoryId, search, availableOnly = false, vegOnly = false, includeInactive = false } = {}
+) => {
+  const where = { organizationId: scope.organizationId };
 
   if (!includeInactive) where.isActive = true;
   if (categoryId) where.categoryId = categoryId;
@@ -129,14 +135,17 @@ export const listMenuItems = async ({
   });
 };
 
-export const createMenuItem = async (data, userId, ipAddress) => {
-  const category = await prisma.menuCategory.findUnique({ where: { id: data.categoryId } });
+export const createMenuItem = async (scope, data) => {
+  const category = await prisma.menuCategory.findFirst({
+    where: { id: data.categoryId, organizationId: scope.organizationId },
+  });
   if (!category || !category.isActive) {
     throw new AppError('Selected menu category was not found or is inactive.', 400);
   }
 
   const item = await prisma.menuItem.create({
     data: {
+      organizationId: scope.organizationId,
       categoryId: data.categoryId,
       name: data.name,
       description: data.description || null,
@@ -151,25 +160,30 @@ export const createMenuItem = async (data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_ITEM_CREATED',
     entityType: 'MenuItem',
     entityId: item.id,
     metadata: { name: item.name, price: item.price.toString() },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return item;
 };
 
-export const updateMenuItem = async (id, data, userId, ipAddress) => {
-  const existing = await prisma.menuItem.findUnique({ where: { id } });
+export const updateMenuItem = async (scope, id, data) => {
+  const existing = await prisma.menuItem.findFirst({
+    where: { id, organizationId: scope.organizationId },
+  });
   if (!existing) {
     throw new AppError('Menu item not found.', 404);
   }
 
   if (data.categoryId) {
-    const category = await prisma.menuCategory.findUnique({ where: { id: data.categoryId } });
+    const category = await prisma.menuCategory.findFirst({
+      where: { id: data.categoryId, organizationId: scope.organizationId },
+    });
     if (!category) {
       throw new AppError('Selected menu category was not found.', 400);
     }
@@ -193,19 +207,22 @@ export const updateMenuItem = async (id, data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_ITEM_UPDATED',
     entityType: 'MenuItem',
     entityId: id,
     metadata: data,
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return item;
 };
 
-export const setMenuItemAvailability = async (id, isAvailable, userId, ipAddress) => {
-  const existing = await prisma.menuItem.findUnique({ where: { id } });
+export const setMenuItemAvailability = async (scope, id, isAvailable) => {
+  const existing = await prisma.menuItem.findFirst({
+    where: { id, organizationId: scope.organizationId },
+  });
   if (!existing) {
     throw new AppError('Menu item not found.', 404);
   }
@@ -219,20 +236,21 @@ export const setMenuItemAvailability = async (id, isAvailable, userId, ipAddress
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_ITEM_AVAILABILITY_CHANGED',
     entityType: 'MenuItem',
     entityId: id,
     metadata: { name: item.name, isAvailable },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return item;
 };
 
-export const deleteMenuItem = async (id, userId, ipAddress) => {
-  const existing = await prisma.menuItem.findUnique({
-    where: { id },
+export const deleteMenuItem = async (scope, id) => {
+  const existing = await prisma.menuItem.findFirst({
+    where: { id, organizationId: scope.organizationId },
     include: { _count: { select: { orderItems: true } } },
   });
 
@@ -240,7 +258,6 @@ export const deleteMenuItem = async (id, userId, ipAddress) => {
     throw new AppError('Menu item not found.', 404);
   }
 
-  // Always preserve historical orders by soft-deactivating when referenced
   if (existing._count.orderItems > 0) {
     const updated = await prisma.menuItem.update({
       where: { id },
@@ -248,12 +265,13 @@ export const deleteMenuItem = async (id, userId, ipAddress) => {
     });
 
     await recordAuditLog({
-      userId,
+      organizationId: scope.organizationId,
+      userId: scope.userId,
       action: 'MENU_ITEM_DEACTIVATED',
       entityType: 'MenuItem',
       entityId: id,
       metadata: { name: existing.name, reason: 'Referenced in historical orders' },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return {
@@ -266,12 +284,13 @@ export const deleteMenuItem = async (id, userId, ipAddress) => {
   await prisma.menuItem.delete({ where: { id } });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'MENU_ITEM_DELETED',
     entityType: 'MenuItem',
     entityId: id,
     metadata: { name: existing.name },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return {

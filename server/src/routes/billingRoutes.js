@@ -6,31 +6,28 @@ import {
 } from '../controllers/billingController.js';
 import { createStayInvoice, getStayBillPreview } from '../controllers/stayController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 import { validateBody } from '../middleware/validateMiddleware.js';
 import { generateRestaurantInvoiceSchema } from '../validators/billingValidator.js';
 import { generateStayInvoiceSchema } from '../validators/stayValidator.js';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireActiveTenant);
 
-router.get('/restaurant/sessions', getBillableSessions);
-router.get('/restaurant/preview/:sessionId', getRestaurantBillPreview);
+router.get('/restaurant/sessions', requirePermission('billing.restaurant'), getBillableSessions);
+router.get('/restaurant/preview/:sessionId', requirePermission('billing.restaurant'), getRestaurantBillPreview);
 router.post(
   '/restaurant/:sessionId',
+  requirePermission('billing.restaurant'),
   validateBody(generateRestaurantInvoiceSchema),
   createRestaurantInvoice
 );
 
-router.get(
-  '/stay/preview/:stayId',
-  authorize(ROLES.ADMIN, ROLES.RECEPTIONIST),
-  getStayBillPreview
-);
+router.get('/stay/preview/:stayId', requirePermission('billing.lodging'), getStayBillPreview);
 router.post(
   '/stay/:stayId',
-  authorize(ROLES.ADMIN, ROLES.RECEPTIONIST),
+  requirePermission('billing.lodging'),
   validateBody(generateStayInvoiceSchema),
   createStayInvoice
 );

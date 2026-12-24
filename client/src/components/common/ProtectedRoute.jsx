@@ -2,10 +2,24 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Loader } from './Loader.jsx';
-import { ROLE_LABELS } from '../../utils/roles.js';
+import { formatRoleLabel } from '../../utils/roles.js';
 
-export function ProtectedRoute({ allowedRoles, allowPendingOrg = false, requirePlatformAdmin = false, children }) {
-  const { user, activeOrganization, loading, isAuthenticated, hasRole } = useAuth();
+export function ProtectedRoute({
+  allowedRoles,
+  requiredPermissions,
+  allowPendingOrg = false,
+  requirePlatformAdmin = false,
+  children,
+}) {
+  const {
+    user,
+    activeOrganization,
+    activeRole,
+    loading,
+    isAuthenticated,
+    hasRole,
+    hasPermission,
+  } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -36,7 +50,6 @@ export function ProtectedRoute({ allowedRoles, allowPendingOrg = false, requireP
     );
   }
 
-  // Block PENDING / REJECTED / SUSPENDED / unassigned orgs from business workspace routes
   if (
     !requirePlatformAdmin &&
     !allowPendingOrg &&
@@ -46,7 +59,12 @@ export function ProtectedRoute({ allowedRoles, allowPendingOrg = false, requireP
     return <Navigate to="/registration-status" replace />;
   }
 
-  if (allowedRoles && !hasRole(allowedRoles)) {
+  const deniedByPermission = requiredPermissions?.length
+    ? !hasPermission(requiredPermissions)
+    : false;
+  const deniedByRole = !requiredPermissions?.length && allowedRoles ? !hasRole(allowedRoles) : false;
+
+  if (deniedByPermission || deniedByRole) {
     return (
       <div className="mx-auto max-w-lg py-16 px-4 text-center">
         <div className="sd-card p-8">
@@ -55,8 +73,8 @@ export function ProtectedRoute({ allowedRoles, allowPendingOrg = false, requireP
           </div>
           <h2 className="font-display text-2xl text-espresso mb-2">Access Restricted</h2>
           <p className="text-sm text-espresso-muted leading-relaxed mb-6">
-            Your current role ({ROLE_LABELS[user.role] || user.role}) does not have permission to
-            open this module. Contact an administrator if you need access.
+            Your current role ({formatRoleLabel(activeRole, user.role)}) does not have permission
+            to open this module. Contact your Business Owner or Manager if you need access.
           </p>
           <Link to="/dashboard" className="sd-btn-primary">
             <ArrowLeft className="h-4 w-4" />

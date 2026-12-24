@@ -11,7 +11,7 @@ import {
   updateMenuItem,
 } from '../controllers/menuController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 import { validateBody } from '../middleware/validateMiddleware.js';
 import {
   createCategorySchema,
@@ -23,24 +23,34 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireActiveTenant);
 
 // Categories
-router.get('/categories', getCategories);
-router.post('/categories', authorize(ROLES.ADMIN), validateBody(createCategorySchema), createCategory);
-router.put('/categories/:id', authorize(ROLES.ADMIN), validateBody(updateCategorySchema), updateCategory);
-router.delete('/categories/:id', authorize(ROLES.ADMIN), deleteCategory);
+router.get('/categories', requirePermission('menu.view', 'menu.manage'), getCategories);
+router.post(
+  '/categories',
+  requirePermission('menu.manage'),
+  validateBody(createCategorySchema),
+  createCategory
+);
+router.put(
+  '/categories/:id',
+  requirePermission('menu.manage'),
+  validateBody(updateCategorySchema),
+  updateCategory
+);
+router.delete('/categories/:id', requirePermission('menu.manage'), deleteCategory);
 
 // Menu items
-router.get('/', getMenu);
-router.post('/', authorize(ROLES.ADMIN), validateBody(createMenuItemSchema), createMenuItem);
-router.put('/:id', authorize(ROLES.ADMIN), validateBody(updateMenuItemSchema), updateMenuItem);
+router.get('/', requirePermission('menu.view', 'menu.manage'), getMenu);
+router.post('/', requirePermission('menu.manage'), validateBody(createMenuItemSchema), createMenuItem);
+router.put('/:id', requirePermission('menu.manage'), validateBody(updateMenuItemSchema), updateMenuItem);
 router.patch(
   '/:id/availability',
-  authorize(ROLES.ADMIN),
+  requirePermission('menu.manage'),
   validateBody(updateAvailabilitySchema),
   toggleAvailability
 );
-router.delete('/:id', authorize(ROLES.ADMIN), deleteMenuItem);
+router.delete('/:id', requirePermission('menu.manage'), deleteMenuItem);
 
 export default router;

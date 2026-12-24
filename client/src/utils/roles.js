@@ -2,15 +2,52 @@ export const ROLES = Object.freeze({
   ADMIN: 'ADMIN',
   RECEPTIONIST: 'RECEPTIONIST',
   WAITER: 'WAITER',
+  BUSINESS_OWNER: 'BUSINESS_OWNER',
+  BUSINESS_MANAGER: 'BUSINESS_MANAGER',
+  KITCHEN_STAFF: 'KITCHEN_STAFF',
+  CASHIER: 'CASHIER',
 });
 
 export const ROLE_LABELS = {
   ADMIN: 'Administrator',
-  RECEPTIONIST: 'Receptionist / Manager',
-  WAITER: 'Waiter / Steward',
+  BUSINESS_OWNER: 'Business Owner',
+  BUSINESS_MANAGER: 'Business Manager',
+  RECEPTIONIST: 'Receptionist',
+  WAITER: 'Waiter',
+  KITCHEN_STAFF: 'Kitchen Staff',
+  CASHIER: 'Cashier',
 };
 
-export const ALL_ROLES = [ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.WAITER];
-export const MANAGEMENT_ROLES = [ROLES.ADMIN, ROLES.RECEPTIONIST];
-export const RESTAURANT_ROLES = [ROLES.ADMIN, ROLES.RECEPTIONIST, ROLES.WAITER];
-export const ADMIN_ONLY = [ROLES.ADMIN];
+export const ALL_ROLES = [
+  ROLES.ADMIN,
+  ROLES.BUSINESS_OWNER,
+  ROLES.BUSINESS_MANAGER,
+  ROLES.RECEPTIONIST,
+  ROLES.WAITER,
+  ROLES.KITCHEN_STAFF,
+  ROLES.CASHIER,
+];
+
+export const MANAGEMENT_ROLES = [
+  ROLES.ADMIN,
+  ROLES.BUSINESS_OWNER,
+  ROLES.BUSINESS_MANAGER,
+  ROLES.RECEPTIONIST,
+];
+
+export const RESTAURANT_ROLES = [
+  ROLES.ADMIN,
+  ROLES.BUSINESS_OWNER,
+  ROLES.BUSINESS_MANAGER,
+  ROLES.RECEPTIONIST,
+  ROLES.WAITER,
+];
+
+export const ADMIN_ONLY = [ROLES.ADMIN, ROLES.BUSINESS_OWNER];
+
+export const formatRoleLabel = (activeRole, fallbackRole) =>
+  activeRole?.name ||
+  ROLE_LABELS[activeRole?.key] ||
+  ROLE_LABELS[fallbackRole] ||
+  fallbackRole ||
+  'Staff';

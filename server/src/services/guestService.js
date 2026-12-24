@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { maskIdProof } from '../utils/dateRange.js';
 import { recordAuditLog } from '../utils/audit.js';
@@ -16,8 +17,8 @@ const formatGuestListRow = (guest) => ({
   _count: guest._count,
 });
 
-export const listGuests = async ({ search, page = 1, limit = 25 } = {}) => {
-  const where = {};
+export const listGuests = async (scope, { search, page = 1, limit = 25 } = {}) => {
+  const where = { organizationId: scope.organizationId };
   if (search && search.trim()) {
     const q = search.trim();
     where.OR = [
@@ -57,17 +58,20 @@ export const listGuests = async ({ search, page = 1, limit = 25 } = {}) => {
   };
 };
 
-export const getGuestById = async (id, role = 'RECEPTIONIST') => {
-  const guest = await prisma.guest.findUnique({
-    where: { id },
+export const getGuestById = async (scope, id) => {
+  const branchWhere = getBranchWhere(scope);
+  const guest = await prisma.guest.findFirst({
+    where: { id, organizationId: scope.organizationId },
     include: {
       bookings: {
+        where: branchWhere,
         include: {
           room: { select: { id: true, roomNumber: true, floor: true, category: true } },
         },
         orderBy: { checkInDate: 'desc' },
       },
       stays: {
+        where: branchWhere,
         include: {
           room: { select: { id: true, roomNumber: true, floor: true, category: true } },
           invoice: {
@@ -89,23 +93,25 @@ export const getGuestById = async (id, role = 'RECEPTIONIST') => {
     throw new AppError('Guest profile not found.', 404);
   }
 
-  // Only expose full ID proof number to Admin/Receptionist inside the detail view
+  const canViewFullId =
+    scope.roleKey === 'BUSINESS_OWNER' ||
+    scope.permissions?.has('guests.manage') ||
+    scope.permissions?.has('guests.view');
+
   return {
     ...guest,
     idProofMasked: maskIdProof(guest.idProofNumber),
-    idProofNumber:
-      role === 'ADMIN' || role === 'RECEPTIONIST'
-        ? guest.idProofNumber
-        : maskIdProof(guest.idProofNumber),
+    idProofNumber: canViewFullId ? guest.idProofNumber : maskIdProof(guest.idProofNumber),
   };
 };
 
-export const createGuest = async (data, userId, ipAddress) => {
+export const createGuest = async (scope, data) => {
   const normalizedIdNumber = data.idProofNumber.trim().toUpperCase();
 
   const existing = await prisma.guest.findUnique({
     where: {
-      idProofType_idProofNumber: {
+      organizationId_idProofType_idProofNumber: {
+        organizationId: scope.organizationId,
         idProofType: data.idProofType,
         idProofNumber: normalizedIdNumber,
       },
@@ -118,6 +124,7 @@ export const createGuest = async (data, userId, ipAddress) => {
 
   const guest = await prisma.guest.create({
     data: {
+      organizationId: scope.organizationId,
       fullName: data.fullName,
       phone: data.phone,
       email: data.email ? data.email.trim().toLowerCase() : null,
@@ -128,12 +135,13 @@ export const createGuest = async (data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'GUEST_CREATED',
     entityType: 'Guest',
     entityId: guest.id,
     metadata: { fullName: guest.fullName, idProofType: guest.idProofType },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return {
@@ -142,8 +150,10 @@ export const createGuest = async (data, userId, ipAddress) => {
   };
 };
 
-export const updateGuest = async (id, data, userId, ipAddress) => {
-  const existing = await prisma.guest.findUnique({ where: { id } });
+export const updateGuest = async (scope, id, data) => {
+  const existing = await prisma.guest.findFirst({
+    where: { id, organizationId: scope.organizationId },
+  });
   if (!existing) {
     throw new AppError('Guest not found.', 404);
   }
@@ -165,12 +175,13 @@ export const updateGuest = async (id, data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    userId: scope.userId,
     action: 'GUEST_UPDATED',
     entityType: 'Guest',
     entityId: id,
     metadata: { fullName: updated.fullName },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
   return {

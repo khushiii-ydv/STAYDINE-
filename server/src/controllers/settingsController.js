@@ -1,4 +1,5 @@
 import { asyncHandler, sendSuccess } from '../utils/apiResponse.js';
+import { buildTenantScope } from '../middleware/permissionMiddleware.js';
 import {
   createTaxConfiguration,
   getAppSettingsMap,
@@ -9,7 +10,7 @@ import {
 
 export const getTaxes = asyncHandler(async (req, res) => {
   const { appliesTo, activeOnly } = req.query;
-  const taxes = await listTaxConfigurations({
+  const taxes = await listTaxConfigurations(buildTenantScope(req), {
     appliesTo: appliesTo || undefined,
     activeOnly: activeOnly === 'true',
   });
@@ -20,7 +21,7 @@ export const getTaxes = asyncHandler(async (req, res) => {
 });
 
 export const createTax = asyncHandler(async (req, res) => {
-  const tax = await createTaxConfiguration(req.body, req.user.id, req.ip);
+  const tax = await createTaxConfiguration(buildTenantScope(req), req.body);
   return sendSuccess(res, {
     statusCode: 201,
     message: `Tax "${tax.name}" created`,
@@ -29,15 +30,16 @@ export const createTax = asyncHandler(async (req, res) => {
 });
 
 export const updateTax = asyncHandler(async (req, res) => {
-  const tax = await updateTaxConfiguration(req.params.id, req.body, req.user.id, req.ip);
+  const tax = await updateTaxConfiguration(buildTenantScope(req), req.params.id, req.body);
   return sendSuccess(res, {
     message: `Tax "${tax.name}" updated`,
     data: { tax },
   });
 });
 
-export const getAppSettings = asyncHandler(async (_req, res) => {
-  const settings = await getAppSettingsMap();
+export const getAppSettings = asyncHandler(async (req, res) => {
+  const scope = buildTenantScope(req);
+  const settings = await getAppSettingsMap(scope.organizationId);
   return sendSuccess(res, {
     message: 'Application settings fetched',
     data: { settings },
@@ -45,7 +47,7 @@ export const getAppSettings = asyncHandler(async (_req, res) => {
 });
 
 export const updateAppSettings = asyncHandler(async (req, res) => {
-  const settings = await updateAppSettingsService(req.body, req.user.id, req.ip);
+  const settings = await updateAppSettingsService(buildTenantScope(req), req.body);
   return sendSuccess(res, {
     message: 'Application settings updated',
     data: { settings },

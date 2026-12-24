@@ -1,15 +1,16 @@
 import { prisma } from '../config/database.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { createOrder, listOrders } from './orderService.js';
 import { createKot } from './kotService.js';
 
 /**
  * Room-service orders MUST link strictly to the exact active GuestStay ID
- * (never just room number), so charges always belong to the correct guest.
+ * within the authenticated tenant organization and branch.
  */
-export const createRoomServiceOrder = async (payload, userId, ipAddress) => {
-  const stay = await prisma.guestStay.findUnique({
-    where: { id: payload.guestStayId },
+export const createRoomServiceOrder = async (scope, payload) => {
+  const stay = await prisma.guestStay.findFirst({
+    where: { id: payload.guestStayId, ...getBranchWhere(scope) },
     include: { room: { select: { roomNumber: true } } },
   });
 
@@ -24,42 +25,36 @@ export const createRoomServiceOrder = async (payload, userId, ipAddress) => {
     );
   }
 
-  const order = await createOrder(
-    {
-      type: 'ROOM_SERVICE',
-      guestStayId: stay.id,
-      notes: payload.notes || null,
-      idempotencyKey: payload.idempotencyKey || null,
-      items: payload.items,
-    },
-    userId,
-    ipAddress
-  );
+  const order = await createOrder(scope, {
+    type: 'ROOM_SERVICE',
+    guestStayId: stay.id,
+    notes: payload.notes || null,
+    idempotencyKey: payload.idempotencyKey || null,
+    items: payload.items,
+  });
 
   let kot = null;
   if (payload.sendToKitchen !== false) {
     const unsent = order.items.filter((i) => !i.isSentToKitchen);
     if (unsent.length > 0) {
-      kot = await createKot(
-        {
-          orderId: order.id,
-          instructions: payload.notes || `Room Service – Room ${stay.room.roomNumber}`,
-          idempotencyKey: payload.idempotencyKey ? `${payload.idempotencyKey}-kot` : null,
-        },
-        userId,
-        ipAddress
-      );
+      kot = await createKot(scope, {
+        orderId: order.id,
+        instructions: payload.notes || `Room Service – Room ${stay.room.roomNumber}`,
+        idempotencyKey: payload.idempotencyKey ? `${payload.idempotencyKey}-kot` : null,
+      });
     }
   }
 
   return { order, kot };
 };
 
-export const getRoomServiceOrdersByStay = async (stayId) => {
-  const stay = await prisma.guestStay.findUnique({ where: { id: stayId } });
+export const getRoomServiceOrdersByStay = async (scope, stayId) => {
+  const stay = await prisma.guestStay.findFirst({
+    where: { id: stayId, ...getBranchWhere(scope) },
+  });
   if (!stay) {
     throw new AppError('Guest stay not found.', 404);
   }
-  const result = await listOrders({ guestStayId: stayId, type: 'ROOM_SERVICE', limit: 100 });
+  const result = await listOrders(scope, { guestStayId: stayId, type: 'ROOM_SERVICE', limit: 100 });
   return result.orders;
 };

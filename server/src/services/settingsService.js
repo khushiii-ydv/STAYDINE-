@@ -3,8 +3,8 @@ import { AppError } from '../utils/apiResponse.js';
 import { roundMoney } from '../utils/money.js';
 import { recordAuditLog } from '../utils/audit.js';
 
-export const listTaxConfigurations = async ({ appliesTo, activeOnly = false } = {}) => {
-  const where = {};
+export const listTaxConfigurations = async (scope, { appliesTo, activeOnly = false } = {}) => {
+  const where = { organizationId: scope.organizationId };
   if (activeOnly) where.isActive = true;
   if (appliesTo) {
     where.OR = [{ appliesTo }, { appliesTo: 'ALL' }];
@@ -16,37 +16,43 @@ export const listTaxConfigurations = async ({ appliesTo, activeOnly = false } = 
   });
 };
 
-export const getDefaultTaxForScope = async (scope, tx = prisma) => {
+export const getDefaultTaxForScope = async (organizationId, taxScope, tx = prisma) => {
   const specific = await tx.taxConfiguration.findFirst({
     where: {
+      organizationId,
       isActive: true,
       isDefault: true,
-      appliesTo: scope,
+      appliesTo: taxScope,
     },
   });
   if (specific) return specific;
 
-  const fallbackAll = await tx.taxConfiguration.findFirst({
+  return tx.taxConfiguration.findFirst({
     where: {
+      organizationId,
       isActive: true,
       isDefault: true,
       appliesTo: 'ALL',
     },
   });
-  return fallbackAll;
 };
 
-export const createTaxConfiguration = async (data, userId, ipAddress) => {
-  const created = await prisma.$transaction(async (tx) => {
+export const createTaxConfiguration = async (scope, data) => {
+  return prisma.$transaction(async (tx) => {
     if (data.isDefault) {
       await tx.taxConfiguration.updateMany({
-        where: { appliesTo: data.appliesTo, isDefault: true },
+        where: {
+          organizationId: scope.organizationId,
+          appliesTo: data.appliesTo,
+          isDefault: true,
+        },
         data: { isDefault: false },
       });
     }
 
     const tax = await tx.taxConfiguration.create({
       data: {
+        organizationId: scope.organizationId,
         name: data.name,
         rate: roundMoney(data.rate),
         appliesTo: data.appliesTo,
@@ -58,23 +64,24 @@ export const createTaxConfiguration = async (data, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      userId: scope.userId,
       action: 'TAX_CONFIG_CREATED',
       entityType: 'TaxConfiguration',
       entityId: tax.id,
       metadata: { name: tax.name, rate: tax.rate.toString(), appliesTo: tax.appliesTo },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return tax;
   });
-
-  return created;
 };
 
-export const updateTaxConfiguration = async (id, data, userId, ipAddress) => {
-  const updated = await prisma.$transaction(async (tx) => {
-    const existing = await tx.taxConfiguration.findUnique({ where: { id } });
+export const updateTaxConfiguration = async (scope, id, data) => {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.taxConfiguration.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
     if (!existing) {
       throw new AppError('Tax configuration not found.', 404);
     }
@@ -82,7 +89,12 @@ export const updateTaxConfiguration = async (id, data, userId, ipAddress) => {
     const targetScope = data.appliesTo || existing.appliesTo;
     if (data.isDefault) {
       await tx.taxConfiguration.updateMany({
-        where: { appliesTo: targetScope, isDefault: true, id: { not: id } },
+        where: {
+          organizationId: scope.organizationId,
+          appliesTo: targetScope,
+          isDefault: true,
+          id: { not: id },
+        },
         data: { isDefault: false },
       });
     }
@@ -101,24 +113,25 @@ export const updateTaxConfiguration = async (id, data, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      userId: scope.userId,
       action: 'TAX_CONFIG_UPDATED',
       entityType: 'TaxConfiguration',
       entityId: id,
       metadata: data,
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return tax;
   });
-
-  return updated;
 };
 
-export const getAppSettingsMap = async (tx = prisma) => {
-  const rows = await tx.appSetting.findMany();
+export const getAppSettingsMap = async (organizationId, tx = prisma) => {
+  const rows = await tx.appSetting.findMany({
+    where: { organizationId },
+  });
   const defaults = {
-    business_name: 'StayDine Boutique Hotel & Kitchen',
+    business_name: 'StayDine Hospitality',
     business_address: '',
     business_phone: '',
     business_gstin: '',
@@ -134,28 +147,36 @@ export const getAppSettingsMap = async (tx = prisma) => {
   return defaults;
 };
 
-export const updateAppSettings = async (updates, userId, ipAddress) => {
-  const result = await prisma.$transaction(async (tx) => {
+export const updateAppSettings = async (scope, updates) => {
+  return prisma.$transaction(async (tx) => {
     for (const [key, value] of Object.entries(updates)) {
       if (value === undefined) continue;
       await tx.appSetting.upsert({
-        where: { key },
+        where: {
+          organizationId_key: {
+            organizationId: scope.organizationId,
+            key,
+          },
+        },
         update: { value: String(value) },
-        create: { key, value: String(value) },
+        create: {
+          organizationId: scope.organizationId,
+          key,
+          value: String(value),
+        },
       });
     }
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      userId: scope.userId,
       action: 'APP_SETTINGS_UPDATED',
       entityType: 'AppSetting',
       metadata: updates,
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
-    return getAppSettingsMap(tx);
+    return getAppSettingsMap(scope.organizationId, tx);
   });
-
-  return result;
 };

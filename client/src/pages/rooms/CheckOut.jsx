@@ -27,8 +27,8 @@ const PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'OTHER'];
 export function CheckOut() {
   const { stayId } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const canOverride = user?.role === ROLES.ADMIN || user?.role === ROLES.RECEPTIONIST;
+  const { hasPermission } = useAuth();
+  const canOverride = hasPermission(['billing.discount_full', 'stays.manage']);
 
   const [preview, setPreview] = useState(null);
   const [taxes, setTaxes] = useState([]);

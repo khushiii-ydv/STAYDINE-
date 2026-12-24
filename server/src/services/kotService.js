@@ -1,5 +1,6 @@
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { generateReferenceNumber } from '../utils/numberGenerator.js';
 import { recordAuditLog } from '../utils/audit.js';
@@ -28,8 +29,8 @@ const VALID_KOT_TRANSITIONS = {
   CANCELLED: [],
 };
 
-export const listKots = async ({ status, orderType, activeOnly = false } = {}) => {
-  const where = {};
+export const listKots = async (scope, { status, orderType, activeOnly = false } = {}) => {
+  const where = { ...getBranchWhere(scope) };
   if (status) {
     where.status = status;
   } else if (activeOnly) {
@@ -40,24 +41,28 @@ export const listKots = async ({ status, orderType, activeOnly = false } = {}) =
   return prisma.kitchenOrderTicket.findMany({
     where,
     include: KOT_INCLUDE,
-    // FIFO for active kitchen queue, newest first otherwise
     orderBy: { createdAt: activeOnly ? 'asc' : 'desc' },
     take: 100,
   });
 };
 
-export const createKot = async ({ orderId, orderItemIds, instructions, idempotencyKey }, userId, ipAddress) => {
+export const createKot = async (scope, { orderId, orderItemIds, instructions, idempotencyKey }) => {
   if (idempotencyKey) {
     const existingKot = await prisma.kitchenOrderTicket.findUnique({
-      where: { idempotencyKey },
+      where: {
+        organizationId_idempotencyKey: {
+          organizationId: scope.organizationId,
+          idempotencyKey,
+        },
+      },
       include: KOT_INCLUDE,
     });
     if (existingKot) return existingKot;
   }
 
   const kot = await prisma.$transaction(async (tx) => {
-    const order = await tx.restaurantOrder.findUnique({
-      where: { id: orderId },
+    const order = await tx.restaurantOrder.findFirst({
+      where: { id: orderId, ...getBranchWhere(scope) },
       include: {
         items: true,
         diningSession: {
@@ -91,6 +96,8 @@ export const createKot = async ({ orderId, orderItemIds, instructions, idempoten
 
     const createdKot = await tx.kitchenOrderTicket.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: order.branchId,
         kotNumber: generateReferenceNumber('KOT'),
         orderId: order.id,
         orderType: order.type,
@@ -99,7 +106,7 @@ export const createKot = async ({ orderId, orderItemIds, instructions, idempoten
         status: 'PENDING',
         instructions: instructions || order.notes || null,
         idempotencyKey: idempotencyKey || null,
-        createdById: userId,
+        createdById: scope.userId,
         items: {
           create: selectedItems.map((item) => ({
             orderItemId: item.id,
@@ -124,7 +131,9 @@ export const createKot = async ({ orderId, orderItemIds, instructions, idempoten
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: order.branchId,
+      userId: scope.userId,
       action: 'KOT_CREATED',
       entityType: 'KitchenOrderTicket',
       entityId: createdKot.id,
@@ -133,21 +142,29 @@ export const createKot = async ({ orderId, orderItemIds, instructions, idempoten
         orderNumber: order.orderNumber,
         itemCount: selectedItems.length,
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return createdKot;
   });
 
-  emitEvent('kot:created', { kot });
-  emitEvent('order:updated', { orderId: kot.orderId, status: 'IN_KITCHEN' });
+  emitEvent(
+    'kot:created',
+    { kot },
+    { organizationId: scope.organizationId, branchId: kot.branchId }
+  );
+  emitEvent(
+    'order:updated',
+    { orderId: kot.orderId, status: 'IN_KITCHEN' },
+    { organizationId: scope.organizationId, branchId: kot.branchId }
+  );
   return kot;
 };
 
-export const updateKotStatus = async (kotId, nextStatus, userId, ipAddress) => {
+export const updateKotStatus = async (scope, kotId, nextStatus) => {
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.kitchenOrderTicket.findUnique({
-      where: { id: kotId },
+    const existing = await tx.kitchenOrderTicket.findFirst({
+      where: { id: kotId, ...getBranchWhere(scope) },
       include: { order: { include: { items: true, kots: true } } },
     });
 
@@ -171,12 +188,11 @@ export const updateKotStatus = async (kotId, nextStatus, userId, ipAddress) => {
       where: { id: kotId },
       data: {
         status: nextStatus,
-        updatedById: userId,
+        updatedById: scope.userId,
       },
       include: KOT_INCLUDE,
     });
 
-    // If all items sent and all non-cancelled KOTs are SERVED, mark order as SERVED
     if (nextStatus === 'SERVED') {
       const siblingKots = existing.order.kots.map((k) =>
         k.id === kotId ? { ...k, status: 'SERVED' } : k
@@ -195,18 +211,28 @@ export const updateKotStatus = async (kotId, nextStatus, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: existing.branchId,
+      userId: scope.userId,
       action: 'KOT_STATUS_CHANGED',
       entityType: 'KitchenOrderTicket',
       entityId: kotId,
       metadata: { from: existing.status, to: nextStatus, kotNumber: existing.kotNumber },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return updatedKot;
   });
 
-  emitEvent('kot:updated', { kot: result });
-  emitEvent('order:updated', { orderId: result.orderId });
+  emitEvent(
+    'kot:updated',
+    { kot: result },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
+  emitEvent(
+    'order:updated',
+    { orderId: result.orderId },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
   return result;
 };

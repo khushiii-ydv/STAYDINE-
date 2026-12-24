@@ -1,16 +1,12 @@
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere, requireBranchIdForWrite } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { roundMoney } from '../utils/money.js';
 import { recordAuditLog } from '../utils/audit.js';
 
-export const listRooms = async ({
-  floor,
-  category,
-  status,
-  includeInactive = false,
-} = {}) => {
-  const where = {};
+export const listRooms = async (scope, { floor, category, status, includeInactive = false } = {}) => {
+  const where = { ...getBranchWhere(scope) };
   if (!includeInactive) where.isActive = true;
   if (floor !== undefined && floor !== '') where.floor = Number(floor);
   if (category) where.category = category;
@@ -49,9 +45,9 @@ export const listRooms = async ({
   }));
 };
 
-export const getRoomById = async (id) => {
-  const room = await prisma.room.findUnique({
-    where: { id },
+export const getRoomById = async (scope, id) => {
+  const room = await prisma.room.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: {
       stays: {
         where: { status: 'ACTIVE' },
@@ -91,9 +87,13 @@ export const getRoomById = async (id) => {
   };
 };
 
-export const createRoom = async (data, userId, ipAddress) => {
+export const createRoom = async (scope, data) => {
+  const branchId = requireBranchIdForWrite(scope);
+
   const room = await prisma.room.create({
     data: {
+      organizationId: scope.organizationId,
+      branchId,
       roomNumber: data.roomNumber.toUpperCase(),
       floor: data.floor,
       category: data.category,
@@ -104,7 +104,9 @@ export const createRoom = async (data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId,
+    userId: scope.userId,
     action: 'ROOM_CREATED',
     entityType: 'Room',
     entityId: room.id,
@@ -114,16 +116,20 @@ export const createRoom = async (data, userId, ipAddress) => {
       category: room.category,
       nightlyTariff: room.nightlyTariff.toString(),
     },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('room:updated', { roomId: room.id, status: room.status });
+  emitEvent(
+    'room:updated',
+    { roomId: room.id, status: room.status },
+    { organizationId: scope.organizationId, branchId }
+  );
   return room;
 };
 
-export const updateRoom = async (id, data, userId, ipAddress) => {
-  const existing = await prisma.room.findUnique({
-    where: { id },
+export const updateRoom = async (scope, id, data) => {
+  const existing = await prisma.room.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: { stays: { where: { status: 'ACTIVE' }, take: 1 } },
   });
 
@@ -151,21 +157,27 @@ export const updateRoom = async (id, data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId: existing.branchId,
+    userId: scope.userId,
     action: 'ROOM_UPDATED',
     entityType: 'Room',
     entityId: id,
     metadata: data,
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('room:updated', { roomId: id, status: updated.status });
+  emitEvent(
+    'room:updated',
+    { roomId: id, status: updated.status },
+    { organizationId: scope.organizationId, branchId: existing.branchId }
+  );
   return updated;
 };
 
-export const updateRoomStatus = async (id, nextStatus, userId, ipAddress) => {
-  const existing = await prisma.room.findUnique({
-    where: { id },
+export const updateRoomStatus = async (scope, id, nextStatus) => {
+  const existing = await prisma.room.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: { stays: { where: { status: 'ACTIVE' }, take: 1 } },
   });
 
@@ -182,10 +194,7 @@ export const updateRoomStatus = async (id, nextStatus, userId, ipAddress) => {
   }
 
   if (!hasActiveStay && nextStatus === 'OCCUPIED') {
-    throw new AppError(
-      'Use the Check-In workflow to occupy a room with a guest stay.',
-      400
-    );
+    throw new AppError('Use the Check-In workflow to occupy a room with a guest stay.', 400);
   }
 
   const updated = await prisma.room.update({
@@ -194,14 +203,20 @@ export const updateRoomStatus = async (id, nextStatus, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId: existing.branchId,
+    userId: scope.userId,
     action: 'ROOM_STATUS_CHANGED',
     entityType: 'Room',
     entityId: id,
     metadata: { from: existing.status, to: nextStatus },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('room:updated', { roomId: id, status: nextStatus });
+  emitEvent(
+    'room:updated',
+    { roomId: id, status: nextStatus },
+    { organizationId: scope.organizationId, branchId: existing.branchId }
+  );
   return updated;
 };

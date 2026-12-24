@@ -38,7 +38,8 @@ const ROOM_ACCENT_BAR = {
 };
 
 export function RoomGrid() {
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
+  const canConfigureRooms = hasPermission('rooms.configure');
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [groupBy, setGroupBy] = useState('FLOOR'); // 'FLOOR' | 'CATEGORY'
@@ -122,7 +123,7 @@ export function RoomGrid() {
             <UserCheck className="h-4 w-4" />
             Check-In
           </Link>
-          {user?.role === ROLES.ADMIN && (
+          {canConfigureRooms && (
             <Link to="/admin/rooms" className="sd-btn-secondary">
               <Settings2 className="h-4 w-4" />
               Configure

@@ -1,5 +1,9 @@
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import {
+  getBranchWhere,
+  requireBranchIdForWrite,
+} from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { recordAuditLog } from '../utils/audit.js';
 
@@ -48,6 +52,8 @@ const formatTable = (table) => {
 
   return {
     id: table.id,
+    organizationId: table.organizationId,
+    branchId: table.branchId,
     tableNumber: table.tableNumber,
     capacity: table.capacity,
     section: table.section,
@@ -75,8 +81,8 @@ const formatTable = (table) => {
   };
 };
 
-export const listTables = async ({ status, section, includeInactive = false } = {}) => {
-  const where = {};
+export const listTables = async (scope, { status, section, includeInactive = false } = {}) => {
+  const where = { ...getBranchWhere(scope) };
   if (!includeInactive) where.isActive = true;
   if (status) where.status = status;
   if (section) where.section = section;
@@ -87,15 +93,14 @@ export const listTables = async ({ status, section, includeInactive = false } = 
     orderBy: [{ section: 'asc' }, { tableNumber: 'asc' }],
   });
 
-  // Sort naturally so T2 comes before T10
   tables.sort((a, b) => a.tableNumber.localeCompare(b.tableNumber, undefined, { numeric: true }));
 
   return tables.map(formatTable);
 };
 
-export const getTableById = async (id) => {
-  const table = await prisma.restaurantTable.findUnique({
-    where: { id },
+export const getTableById = async (scope, id) => {
+  const table = await prisma.restaurantTable.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: {
       sessions: {
         where: { status: { in: ['OPEN', 'BILLED'] } },
@@ -112,9 +117,7 @@ export const getTableById = async (id) => {
                 orderBy: { createdAt: 'asc' },
               },
               kots: {
-                include: {
-                  items: true,
-                },
+                include: { items: true },
                 orderBy: { createdAt: 'desc' },
               },
               createdBy: { select: { id: true, fullName: true } },
@@ -149,9 +152,13 @@ export const getTableById = async (id) => {
   };
 };
 
-export const createTable = async (data, userId, ipAddress) => {
+export const createTable = async (scope, data) => {
+  const branchId = requireBranchIdForWrite(scope);
+
   const table = await prisma.restaurantTable.create({
     data: {
+      organizationId: scope.organizationId,
+      branchId,
       tableNumber: data.tableNumber.toUpperCase(),
       capacity: data.capacity,
       section: data.section,
@@ -162,27 +169,35 @@ export const createTable = async (data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId,
+    userId: scope.userId,
     action: 'TABLE_CREATED',
     entityType: 'RestaurantTable',
     entityId: table.id,
     metadata: { tableNumber: table.tableNumber, capacity: table.capacity, section: table.section },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('table:updated', { tableId: table.id, status: table.status });
+  emitEvent(
+    'table:updated',
+    { tableId: table.id, status: table.status },
+    { organizationId: scope.organizationId, branchId }
+  );
   return table;
 };
 
-export const updateTable = async (id, data, userId, ipAddress) => {
-  const existing = await prisma.restaurantTable.findUnique({ where: { id } });
+export const updateTable = async (scope, id, data) => {
+  const existing = await prisma.restaurantTable.findFirst({
+    where: { id, ...getBranchWhere(scope) },
+  });
   if (!existing) {
     throw new AppError('Restaurant table not found.', 404);
   }
 
   if (data.isActive === false) {
     const openSession = await prisma.diningSession.findFirst({
-      where: { tableId: id, status: 'OPEN' },
+      where: { tableId: id, organizationId: scope.organizationId, status: 'OPEN' },
       select: { id: true },
     });
     if (openSession) {
@@ -204,21 +219,27 @@ export const updateTable = async (id, data, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId: existing.branchId,
+    userId: scope.userId,
     action: 'TABLE_UPDATED',
     entityType: 'RestaurantTable',
     entityId: updated.id,
     metadata: data,
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('table:updated', { tableId: updated.id, status: updated.status });
+  emitEvent(
+    'table:updated',
+    { tableId: updated.id, status: updated.status },
+    { organizationId: scope.organizationId, branchId: existing.branchId }
+  );
   return updated;
 };
 
-export const updateTableStatus = async (id, status, userId, ipAddress) => {
-  const table = await prisma.restaurantTable.findUnique({
-    where: { id },
+export const updateTableStatus = async (scope, id, status) => {
+  const table = await prisma.restaurantTable.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: {
       sessions: { where: { status: 'OPEN' }, take: 1, select: { id: true } },
     },
@@ -238,10 +259,7 @@ export const updateTableStatus = async (id, status, userId, ipAddress) => {
   }
 
   if (!hasOpenSession && status === 'OCCUPIED') {
-    throw new AppError(
-      'Use "Open Dining Session" to mark a table as Occupied.',
-      400
-    );
+    throw new AppError('Use "Open Dining Session" to mark a table as Occupied.', 400);
   }
 
   const updated = await prisma.restaurantTable.update({
@@ -250,21 +268,29 @@ export const updateTableStatus = async (id, status, userId, ipAddress) => {
   });
 
   await recordAuditLog({
-    userId,
+    organizationId: scope.organizationId,
+    branchId: table.branchId,
+    userId: scope.userId,
     action: 'TABLE_STATUS_CHANGED',
     entityType: 'RestaurantTable',
     entityId: id,
     metadata: { from: table.status, to: status },
-    ipAddress,
+    ipAddress: scope.ipAddress,
   });
 
-  emitEvent('table:updated', { tableId: id, status });
+  emitEvent(
+    'table:updated',
+    { tableId: id, status },
+    { organizationId: scope.organizationId, branchId: table.branchId }
+  );
   return updated;
 };
 
-export const openDiningSession = async (tableId, { guestCount, notes, reservationId }, userId, ipAddress) => {
+export const openDiningSession = async (scope, tableId, { guestCount, notes, reservationId }) => {
   const session = await prisma.$transaction(async (tx) => {
-    const table = await tx.restaurantTable.findUnique({ where: { id: tableId } });
+    const table = await tx.restaurantTable.findFirst({
+      where: { id: tableId, ...getBranchWhere(scope) },
+    });
     if (!table || !table.isActive) {
       throw new AppError('Restaurant table not found or inactive.', 404);
     }
@@ -277,7 +303,7 @@ export const openDiningSession = async (tableId, { guestCount, notes, reservatio
     }
 
     const existingOpen = await tx.diningSession.findFirst({
-      where: { tableId, status: 'OPEN' },
+      where: { tableId, organizationId: scope.organizationId, status: 'OPEN' },
       select: { id: true },
     });
 
@@ -289,8 +315,8 @@ export const openDiningSession = async (tableId, { guestCount, notes, reservatio
     }
 
     if (reservationId) {
-      const reservation = await tx.tableReservation.findUnique({
-        where: { id: reservationId },
+      const reservation = await tx.tableReservation.findFirst({
+        where: { id: reservationId, organizationId: scope.organizationId, branchId: table.branchId },
       });
       if (!reservation || reservation.tableId !== tableId || reservation.status !== 'RESERVED') {
         throw new AppError('Selected reservation is invalid or no longer active.', 400);
@@ -303,8 +329,10 @@ export const openDiningSession = async (tableId, { guestCount, notes, reservatio
 
     const createdSession = await tx.diningSession.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: table.branchId,
         tableId,
-        openedById: userId,
+        openedById: scope.userId,
         guestCount,
         notes: notes || null,
         status: 'OPEN',
@@ -322,24 +350,32 @@ export const openDiningSession = async (tableId, { guestCount, notes, reservatio
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: table.branchId,
+      userId: scope.userId,
       action: 'DINING_SESSION_OPENED',
       entityType: 'DiningSession',
       entityId: createdSession.id,
       metadata: { tableId, tableNumber: table.tableNumber, guestCount },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return createdSession;
   });
 
-  emitEvent('table:updated', { tableId, status: 'OCCUPIED', sessionId: session.id });
+  emitEvent(
+    'table:updated',
+    { tableId, status: 'OCCUPIED', sessionId: session.id },
+    { organizationId: scope.organizationId, branchId: session.branchId }
+  );
   return session;
 };
 
-export const createTableReservation = async (tableId, data, userId, ipAddress) => {
+export const createTableReservation = async (scope, tableId, data) => {
   const reservation = await prisma.$transaction(async (tx) => {
-    const table = await tx.restaurantTable.findUnique({ where: { id: tableId } });
+    const table = await tx.restaurantTable.findFirst({
+      where: { id: tableId, ...getBranchWhere(scope) },
+    });
     if (!table || !table.isActive) {
       throw new AppError('Restaurant table not found or inactive.', 404);
     }
@@ -355,6 +391,8 @@ export const createTableReservation = async (tableId, data, userId, ipAddress) =
 
     const created = await tx.tableReservation.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: table.branchId,
         tableId,
         guestName: data.guestName,
         phone: data.phone,
@@ -362,7 +400,7 @@ export const createTableReservation = async (tableId, data, userId, ipAddress) =
         reservedFor,
         durationMinutes: data.durationMinutes || 90,
         notes: data.notes || null,
-        createdById: userId,
+        createdById: scope.userId,
       },
     });
 
@@ -375,25 +413,31 @@ export const createTableReservation = async (tableId, data, userId, ipAddress) =
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: table.branchId,
+      userId: scope.userId,
       action: 'TABLE_RESERVATION_CREATED',
       entityType: 'TableReservation',
       entityId: created.id,
       metadata: { tableId, guestName: data.guestName, partySize: data.partySize },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return created;
   });
 
-  emitEvent('table:updated', { tableId, status: 'RESERVED' });
+  emitEvent(
+    'table:updated',
+    { tableId, status: 'RESERVED' },
+    { organizationId: scope.organizationId, branchId: reservation.branchId }
+  );
   return reservation;
 };
 
-export const updateReservationStatus = async (reservationId, status, userId, ipAddress) => {
+export const updateReservationStatus = async (scope, reservationId, status) => {
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.tableReservation.findUnique({
-      where: { id: reservationId },
+    const existing = await tx.tableReservation.findFirst({
+      where: { id: reservationId, ...getBranchWhere(scope) },
       include: { table: true },
     });
 
@@ -408,7 +452,7 @@ export const updateReservationStatus = async (reservationId, status, userId, ipA
 
     if ((status === 'CANCELLED' || status === 'NO_SHOW') && existing.table.status === 'RESERVED') {
       const remaining = await tx.tableReservation.count({
-        where: { tableId: existing.tableId, status: 'RESERVED' },
+        where: { tableId: existing.tableId, organizationId: scope.organizationId, status: 'RESERVED' },
       });
       if (remaining === 0) {
         await tx.restaurantTable.update({
@@ -420,17 +464,23 @@ export const updateReservationStatus = async (reservationId, status, userId, ipA
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: existing.branchId,
+      userId: scope.userId,
       action: 'TABLE_RESERVATION_UPDATED',
       entityType: 'TableReservation',
       entityId: reservationId,
       metadata: { from: existing.status, to: status },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
-    return { updated, tableId: existing.tableId };
+    return { updated, tableId: existing.tableId, branchId: existing.branchId };
   });
 
-  emitEvent('table:updated', { tableId: result.tableId });
+  emitEvent(
+    'table:updated',
+    { tableId: result.tableId },
+    { organizationId: scope.organizationId, branchId: result.branchId }
+  );
   return result.updated;
 };

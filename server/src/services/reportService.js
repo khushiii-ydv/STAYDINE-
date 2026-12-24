@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { getBranchWhere } from '../middleware/permissionMiddleware.js';
 import { roundMoney, toDecimal } from '../utils/money.js';
 
 const startOfDay = (date = new Date()) => {
@@ -34,12 +35,6 @@ const toIsoMonth = (date) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-/**
- * Crucial accounting rule (Section 6):
- * Derive revenue breakdowns strictly from InvoiceItem.revenueCategory
- * on non-cancelled, non-refunded invoices so consolidated lodging invoices
- * NEVER double-count room-service revenue.
- */
 const aggregateRevenueByDay = (invoiceItems, start, end) => {
   const buckets = new Map();
   const cursor = startOfDay(start);
@@ -91,7 +86,8 @@ const aggregateRevenueByDay = (invoiceItems, start, end) => {
   }));
 };
 
-export const getDashboardStats = async () => {
+export const getDashboardStats = async (scope) => {
+  const branchWhere = getBranchWhere(scope);
   const todayStart = startOfDay();
   const todayEnd = endOfDay();
 
@@ -107,23 +103,25 @@ export const getDashboardStats = async () => {
   ] = await Promise.all([
     prisma.restaurantTable.groupBy({
       by: ['status'],
-      where: { isActive: true },
+      where: { ...branchWhere, isActive: true },
       _count: { _all: true },
     }),
     prisma.room.groupBy({
       by: ['status'],
-      where: { isActive: true },
+      where: { ...branchWhere, isActive: true },
       _count: { _all: true },
     }),
-    prisma.guestStay.count({ where: { status: 'ACTIVE' } }),
+    prisma.guestStay.count({ where: { ...branchWhere, status: 'ACTIVE' } }),
     prisma.booking.count({
       where: {
+        ...branchWhere,
         createdAt: { gte: todayStart, lte: todayEnd },
         status: { not: 'CANCELLED' },
       },
     }),
     prisma.invoice.aggregate({
       where: {
+        ...branchWhere,
         status: { in: ['UNPAID', 'PARTIALLY_PAID'] },
       },
       _sum: { balanceAmount: true },
@@ -132,6 +130,7 @@ export const getDashboardStats = async () => {
     prisma.invoiceItem.findMany({
       where: {
         invoice: {
+          ...branchWhere,
           status: { notIn: ['CANCELLED', 'REFUNDED'] },
           createdAt: { gte: todayStart, lte: todayEnd },
         },
@@ -143,13 +142,14 @@ export const getDashboardStats = async () => {
     }),
     prisma.payment.aggregate({
       where: {
+        ...branchWhere,
         status: 'COMPLETED',
         paidAt: { gte: todayStart, lte: todayEnd },
       },
       _sum: { amount: true },
     }),
     prisma.kitchenOrderTicket.count({
-      where: { status: { in: ['PENDING', 'PREPARING', 'READY'] } },
+      where: { ...branchWhere, status: { in: ['PENDING', 'PREPARING', 'READY'] } },
     }),
   ]);
 
@@ -224,12 +224,14 @@ export const getDashboardStats = async () => {
   };
 };
 
-export const getRevenueReport = async ({ fromDate, toDate } = {}) => {
+export const getRevenueReport = async (scope, { fromDate, toDate } = {}) => {
+  const branchWhere = getBranchWhere(scope);
   const { start, end } = parseRange(fromDate, toDate, 14);
 
   const invoiceItems = await prisma.invoiceItem.findMany({
     where: {
       invoice: {
+        ...branchWhere,
         status: { notIn: ['CANCELLED', 'REFUNDED'] },
         createdAt: { gte: start, lte: end },
       },
@@ -243,6 +245,7 @@ export const getRevenueReport = async ({ fromDate, toDate } = {}) => {
 
   const payments = await prisma.payment.findMany({
     where: {
+      ...branchWhere,
       status: 'COMPLETED',
       paidAt: { gte: start, lte: end },
     },
@@ -318,11 +321,13 @@ export const getRevenueReport = async ({ fromDate, toDate } = {}) => {
   };
 };
 
-export const getOrderReport = async ({ fromDate, toDate } = {}) => {
+export const getOrderReport = async (scope, { fromDate, toDate } = {}) => {
+  const branchWhere = getBranchWhere(scope);
   const { start, end } = parseRange(fromDate, toDate, 14);
 
   const orders = await prisma.restaurantOrder.findMany({
     where: {
+      ...branchWhere,
       createdAt: { gte: start, lte: end },
     },
     include: {
@@ -369,11 +374,13 @@ export const getOrderReport = async ({ fromDate, toDate } = {}) => {
   };
 };
 
-export const getBookingReport = async ({ fromDate, toDate } = {}) => {
+export const getBookingReport = async (scope, { fromDate, toDate } = {}) => {
+  const branchWhere = getBranchWhere(scope);
   const { start, end } = parseRange(fromDate, toDate, 30);
 
   const bookings = await prisma.booking.findMany({
     where: {
+      ...branchWhere,
       createdAt: { gte: start, lte: end },
     },
     select: {
@@ -412,12 +419,14 @@ export const getBookingReport = async ({ fromDate, toDate } = {}) => {
   };
 };
 
-export const getOccupancyReport = async ({ fromDate, toDate } = {}) => {
+export const getOccupancyReport = async (scope, { fromDate, toDate } = {}) => {
+  const branchWhere = getBranchWhere(scope);
   const { start, end } = parseRange(fromDate, toDate, 14);
-  const totalActiveRooms = await prisma.room.count({ where: { isActive: true } });
+  const totalActiveRooms = await prisma.room.count({ where: { ...branchWhere, isActive: true } });
 
   const stays = await prisma.guestStay.findMany({
     where: {
+      ...branchWhere,
       status: { in: ['ACTIVE', 'CHECKED_OUT'] },
       checkInAt: { lte: end },
       OR: [{ actualCheckOutAt: null }, { actualCheckOutAt: { gte: start } }],

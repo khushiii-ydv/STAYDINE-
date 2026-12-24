@@ -1,4 +1,5 @@
 import { asyncHandler, sendSuccess } from '../utils/apiResponse.js';
+import { buildTenantScope } from '../middleware/permissionMiddleware.js';
 import {
   createRoom as createRoomService,
   getRoomById,
@@ -8,9 +9,12 @@ import {
 } from '../services/roomService.js';
 
 export const getRooms = asyncHandler(async (req, res) => {
+  const scope = buildTenantScope(req);
   const { floor, category, status, includeInactive } = req.query;
-  const allowInactive = req.user.role === 'ADMIN' && includeInactive === 'true';
-  const rooms = await listRooms({
+  const allowInactive =
+    (scope.roleKey === 'BUSINESS_OWNER' || scope.permissions.has('rooms.configure')) &&
+    includeInactive === 'true';
+  const rooms = await listRooms(scope, {
     floor: floor !== undefined ? floor : undefined,
     category: category || undefined,
     status: status || undefined,
@@ -24,7 +28,7 @@ export const getRooms = asyncHandler(async (req, res) => {
 });
 
 export const getRoom = asyncHandler(async (req, res) => {
-  const room = await getRoomById(req.params.id);
+  const room = await getRoomById(buildTenantScope(req), req.params.id);
   return sendSuccess(res, {
     message: 'Room details fetched',
     data: { room },
@@ -32,7 +36,7 @@ export const getRoom = asyncHandler(async (req, res) => {
 });
 
 export const createRoom = asyncHandler(async (req, res) => {
-  const room = await createRoomService(req.body, req.user.id, req.ip);
+  const room = await createRoomService(buildTenantScope(req), req.body);
   return sendSuccess(res, {
     statusCode: 201,
     message: `Room ${room.roomNumber} created`,
@@ -41,7 +45,7 @@ export const createRoom = asyncHandler(async (req, res) => {
 });
 
 export const updateRoom = asyncHandler(async (req, res) => {
-  const room = await updateRoomService(req.params.id, req.body, req.user.id, req.ip);
+  const room = await updateRoomService(buildTenantScope(req), req.params.id, req.body);
   return sendSuccess(res, {
     message: `Room ${room.roomNumber} updated`,
     data: { room },
@@ -49,7 +53,7 @@ export const updateRoom = asyncHandler(async (req, res) => {
 });
 
 export const updateRoomStatus = asyncHandler(async (req, res) => {
-  const room = await updateRoomStatusService(req.params.id, req.body.status, req.user.id, req.ip);
+  const room = await updateRoomStatusService(buildTenantScope(req), req.params.id, req.body.status);
   return sendSuccess(res, {
     message: `Room ${room.roomNumber} marked as ${room.status}`,
     data: { room },

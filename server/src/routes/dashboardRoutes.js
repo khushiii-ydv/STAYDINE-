@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { getRevenue, getStats } from '../controllers/dashboardController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireActiveTenant);
 
-router.get('/stats', getStats);
-router.get('/revenue', authorize(ROLES.ADMIN, ROLES.RECEPTIONIST), getRevenue);
+router.get('/stats', requirePermission('dashboard.view'), getStats);
+router.get('/revenue', requirePermission('reports.view'), getRevenue);
 
 export default router;

@@ -8,7 +8,7 @@ import {
   updateBooking,
 } from '../controllers/bookingController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { authorize, ROLES } from '../middleware/roleMiddleware.js';
+import { requireActiveTenant, requirePermission } from '../middleware/permissionMiddleware.js';
 import { validateBody, validateQuery } from '../middleware/validateMiddleware.js';
 import {
   availabilityQuerySchema,
@@ -18,14 +18,18 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
-router.use(authorize(ROLES.ADMIN, ROLES.RECEPTIONIST));
+router.use(authenticate, requireActiveTenant);
 
-router.get('/availability', validateQuery(availabilityQuerySchema), checkAvailability);
-router.get('/', getBookings);
-router.post('/', validateBody(createBookingSchema), createBooking);
-router.get('/:id', getBooking);
-router.put('/:id', validateBody(updateBookingSchema), updateBooking);
-router.patch('/:id/cancel', cancelBooking);
+router.get(
+  '/availability',
+  requirePermission('bookings.view', 'bookings.manage', 'stays.manage'),
+  validateQuery(availabilityQuerySchema),
+  checkAvailability
+);
+router.get('/', requirePermission('bookings.view', 'bookings.manage', 'stays.manage'), getBookings);
+router.post('/', requirePermission('bookings.manage'), validateBody(createBookingSchema), createBooking);
+router.get('/:id', requirePermission('bookings.view', 'bookings.manage', 'stays.manage'), getBooking);
+router.put('/:id', requirePermission('bookings.manage'), validateBody(updateBookingSchema), updateBooking);
+router.patch('/:id/cancel', requirePermission('bookings.manage'), cancelBooking);
 
 export default router;

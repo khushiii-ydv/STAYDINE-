@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { emitEvent } from '../config/socket.js';
+import { getBranchWhere, requireBranchIdForWrite } from '../middleware/permissionMiddleware.js';
 import { AppError } from '../utils/apiResponse.js';
 import { calculateNights, parseDateOnly } from '../utils/dateRange.js';
 import { multiplyMoney } from '../utils/money.js';
@@ -57,11 +58,11 @@ const runSerializable = async (operation, maxRetries = 3) => {
 
 export const checkRoomConflicts = async (
   tx,
-  { roomId, checkInDate, checkOutDate, excludeBookingId = null }
+  { organizationId, roomId, checkInDate, checkOutDate, excludeBookingId = null }
 ) => {
-  // Half-open interval overlap: existing.checkIn < new.checkOut AND existing.checkOut > new.checkIn
-  const overlappingBooking = await tx.booking.findFirst({
+  return tx.booking.findFirst({
     where: {
+      ...(organizationId ? { organizationId } : {}),
       roomId,
       status: { in: ACTIVE_BLOCKING_STATUSES },
       ...(excludeBookingId ? { id: { not: excludeBookingId } } : {}),
@@ -76,21 +77,12 @@ export const checkRoomConflicts = async (
       status: true,
     },
   });
-
-  if (overlappingBooking) {
-    return overlappingBooking;
-  }
-
-  return null;
 };
 
-export const getAvailableRooms = async ({
-  checkInDate,
-  checkOutDate,
-  category,
-  guests,
-  excludeBookingId,
-}) => {
+export const getAvailableRooms = async (
+  scope,
+  { checkInDate, checkOutDate, category, guests, excludeBookingId }
+) => {
   const start = parseDateOnly(checkInDate);
   const end = parseDateOnly(checkOutDate);
   const nights = calculateNights(start, end);
@@ -99,20 +91,21 @@ export const getAvailableRooms = async ({
     throw new AppError('Check-out date must be at least 1 night after check-in date.', 400);
   }
 
-  const roomWhere = {
-    isActive: true,
-    status: { not: 'MAINTENANCE' },
-    ...(category ? { category } : {}),
-    ...(guests ? { capacity: { gte: Number(guests) } } : {}),
-  };
-
+  const branchWhere = getBranchWhere(scope);
   const rooms = await prisma.room.findMany({
-    where: roomWhere,
+    where: {
+      ...branchWhere,
+      isActive: true,
+      status: { not: 'MAINTENANCE' },
+      ...(category ? { category } : {}),
+      ...(guests ? { capacity: { gte: Number(guests) } } : {}),
+    },
     orderBy: [{ floor: 'asc' }, { roomNumber: 'asc' }],
   });
 
   const conflictingBookings = await prisma.booking.findMany({
     where: {
+      ...branchWhere,
       roomId: { in: rooms.map((r) => r.id) },
       status: { in: ACTIVE_BLOCKING_STATUSES },
       ...(excludeBookingId ? { id: { not: excludeBookingId } } : {}),
@@ -139,16 +132,11 @@ export const getAvailableRooms = async ({
   return { nights, rooms: availableRooms };
 };
 
-export const listBookings = async ({
-  status,
-  category,
-  search,
-  fromDate,
-  toDate,
-  page = 1,
-  limit = 30,
-} = {}) => {
-  const where = {};
+export const listBookings = async (
+  scope,
+  { status, category, search, fromDate, toDate, page = 1, limit = 30 } = {}
+) => {
+  const where = { ...getBranchWhere(scope) };
   if (status) where.status = status;
   if (category) where.requestedCategory = category;
 
@@ -198,9 +186,9 @@ export const listBookings = async ({
   };
 };
 
-export const getBookingById = async (id) => {
-  const booking = await prisma.booking.findUnique({
-    where: { id },
+export const getBookingById = async (scope, id) => {
+  const booking = await prisma.booking.findFirst({
+    where: { id, ...getBranchWhere(scope) },
     include: BOOKING_INCLUDE,
   });
 
@@ -211,7 +199,7 @@ export const getBookingById = async (id) => {
   return booking;
 };
 
-export const createBooking = async (data, userId, ipAddress) => {
+export const createBooking = async (scope, data) => {
   const checkInDate = parseDateOnly(data.checkInDate);
   const checkOutDate = parseDateOnly(data.checkOutDate);
   const nights = calculateNights(checkInDate, checkOutDate);
@@ -221,17 +209,24 @@ export const createBooking = async (data, userId, ipAddress) => {
   }
 
   const booking = await runSerializable(async (tx) => {
-    const guest = await tx.guest.findUnique({ where: { id: data.guestId } });
+    const guest = await tx.guest.findFirst({
+      where: { id: data.guestId, organizationId: scope.organizationId },
+    });
     if (!guest) {
       throw new AppError('Selected guest was not found.', 404);
     }
 
     let selectedRoom = null;
+    let targetBranchId = scope.branchId;
+
     if (data.roomId) {
-      selectedRoom = await tx.room.findUnique({ where: { id: data.roomId } });
+      selectedRoom = await tx.room.findFirst({
+        where: { id: data.roomId, ...getBranchWhere(scope) },
+      });
       if (!selectedRoom || !selectedRoom.isActive) {
         throw new AppError('Selected room was not found or is inactive.', 404);
       }
+      targetBranchId = selectedRoom.branchId;
 
       if (selectedRoom.status === 'MAINTENANCE') {
         throw new AppError(
@@ -248,6 +243,7 @@ export const createBooking = async (data, userId, ipAddress) => {
       }
 
       const conflict = await checkRoomConflicts(tx, {
+        organizationId: scope.organizationId,
         roomId: selectedRoom.id,
         checkInDate,
         checkOutDate,
@@ -259,13 +255,20 @@ export const createBooking = async (data, userId, ipAddress) => {
           409
         );
       }
+    } else {
+      targetBranchId = requireBranchIdForWrite(scope);
     }
 
     const baseTariff = selectedRoom
       ? selectedRoom.nightlyTariff
       : (
           await tx.room.findFirst({
-            where: { category: data.requestedCategory, isActive: true },
+            where: {
+              organizationId: scope.organizationId,
+              branchId: targetBranchId,
+              category: data.requestedCategory,
+              isActive: true,
+            },
             orderBy: { nightlyTariff: 'asc' },
           })
         )?.nightlyTariff ?? new Prisma.Decimal(0);
@@ -274,6 +277,8 @@ export const createBooking = async (data, userId, ipAddress) => {
 
     const created = await tx.booking.create({
       data: {
+        organizationId: scope.organizationId,
+        branchId: targetBranchId,
         bookingNumber: generateReferenceNumber('BKG'),
         guestId: guest.id,
         roomId: selectedRoom?.id || null,
@@ -285,12 +290,11 @@ export const createBooking = async (data, userId, ipAddress) => {
         expectedTariff,
         status: data.status || 'CONFIRMED',
         specialRequests: data.specialRequests || null,
-        createdById: userId,
+        createdById: scope.userId,
       },
       include: BOOKING_INCLUDE,
     });
 
-    // If assigned room is currently VACANT and check-in is today or tomorrow, mark RESERVED
     const today = parseDateOnly(new Date());
     const msAhead = checkInDate.getTime() - today.getTime();
     if (selectedRoom && selectedRoom.status === 'VACANT' && msAhead <= 86400000) {
@@ -302,7 +306,9 @@ export const createBooking = async (data, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: targetBranchId,
+      userId: scope.userId,
       action: 'BOOKING_CREATED',
       entityType: 'Booking',
       entityId: created.id,
@@ -313,20 +319,32 @@ export const createBooking = async (data, userId, ipAddress) => {
         checkOutDate: data.checkOutDate,
         nights,
       },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return created;
   });
 
-  emitEvent('booking:updated', { bookingId: booking.id, roomId: booking.roomId });
-  if (booking.roomId) emitEvent('room:updated', { roomId: booking.roomId });
+  emitEvent(
+    'booking:updated',
+    { bookingId: booking.id, roomId: booking.roomId },
+    { organizationId: scope.organizationId, branchId: booking.branchId }
+  );
+  if (booking.roomId) {
+    emitEvent(
+      'room:updated',
+      { roomId: booking.roomId },
+      { organizationId: scope.organizationId, branchId: booking.branchId }
+    );
+  }
   return booking;
 };
 
-export const updateBooking = async (id, data, userId, ipAddress) => {
+export const updateBooking = async (scope, id, data) => {
   const updated = await runSerializable(async (tx) => {
-    const existing = await tx.booking.findUnique({ where: { id } });
+    const existing = await tx.booking.findFirst({
+      where: { id, ...getBranchWhere(scope) },
+    });
     if (!existing) {
       throw new AppError('Booking not found.', 404);
     }
@@ -350,9 +368,15 @@ export const updateBooking = async (id, data, userId, ipAddress) => {
 
     let selectedRoom = null;
     if (nextRoomId) {
-      selectedRoom = await tx.room.findUnique({ where: { id: nextRoomId } });
+      selectedRoom = await tx.room.findFirst({
+        where: {
+          id: nextRoomId,
+          organizationId: scope.organizationId,
+          branchId: existing.branchId,
+        },
+      });
       if (!selectedRoom || !selectedRoom.isActive) {
-        throw new AppError('Selected room not found or inactive.', 404);
+        throw new AppError('Selected room not found or inactive in this branch.', 404);
       }
       if (selectedRoom.status === 'MAINTENANCE') {
         throw new AppError(
@@ -368,6 +392,7 @@ export const updateBooking = async (id, data, userId, ipAddress) => {
       }
 
       const conflict = await checkRoomConflicts(tx, {
+        organizationId: scope.organizationId,
         roomId: nextRoomId,
         checkInDate: nextCheckIn,
         checkOutDate: nextCheckOut,
@@ -404,25 +429,31 @@ export const updateBooking = async (id, data, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: existing.branchId,
+      userId: scope.userId,
       action: 'BOOKING_UPDATED',
       entityType: 'Booking',
       entityId: id,
       metadata: data,
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return saved;
   });
 
-  emitEvent('booking:updated', { bookingId: updated.id, roomId: updated.roomId });
+  emitEvent(
+    'booking:updated',
+    { bookingId: updated.id, roomId: updated.roomId },
+    { organizationId: scope.organizationId, branchId: updated.branchId }
+  );
   return updated;
 };
 
-export const cancelBooking = async (id, userId, ipAddress) => {
+export const cancelBooking = async (scope, id) => {
   const cancelled = await prisma.$transaction(async (tx) => {
-    const existing = await tx.booking.findUnique({
-      where: { id },
+    const existing = await tx.booking.findFirst({
+      where: { id, ...getBranchWhere(scope) },
       include: { room: true },
     });
 
@@ -447,10 +478,10 @@ export const cancelBooking = async (id, userId, ipAddress) => {
       include: BOOKING_INCLUDE,
     });
 
-    // Release RESERVED room status if no other active reservation targets it
     if (existing.roomId && existing.room?.status === 'RESERVED') {
       const remaining = await tx.booking.count({
         where: {
+          organizationId: scope.organizationId,
           roomId: existing.roomId,
           status: { in: ['PENDING', 'CONFIRMED'] },
           id: { not: id },
@@ -466,18 +497,30 @@ export const cancelBooking = async (id, userId, ipAddress) => {
 
     await recordAuditLog({
       tx,
-      userId,
+      organizationId: scope.organizationId,
+      branchId: existing.branchId,
+      userId: scope.userId,
       action: 'BOOKING_CANCELLED',
       entityType: 'Booking',
       entityId: id,
       metadata: { bookingNumber: existing.bookingNumber },
-      ipAddress,
+      ipAddress: scope.ipAddress,
     });
 
     return updated;
   });
 
-  emitEvent('booking:updated', { bookingId: cancelled.id, roomId: cancelled.roomId });
-  if (cancelled.roomId) emitEvent('room:updated', { roomId: cancelled.roomId });
+  emitEvent(
+    'booking:updated',
+    { bookingId: cancelled.id, roomId: cancelled.roomId },
+    { organizationId: scope.organizationId, branchId: cancelled.branchId }
+  );
+  if (cancelled.roomId) {
+    emitEvent(
+      'room:updated',
+      { roomId: cancelled.roomId },
+      { organizationId: scope.organizationId, branchId: cancelled.branchId }
+    );
+  }
   return cancelled;
 };
