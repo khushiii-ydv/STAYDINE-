@@ -11,7 +11,6 @@ import {
   EyeOff,
   Loader2,
   AlertCircle,
-  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -115,11 +114,6 @@ export function Login() {
               </div>
             </div>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-ivory/55">
-          <ShieldCheck className="h-4 w-4 text-sage" />
-          <span>Protected by HTTP-only JWT sessions &amp; role-based access</span>
         </div>
       </div>
 
