@@ -7,6 +7,10 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ---------------------------------------------------------------------------
+// Legacy / Existing Enums (preserved for full backward compatibility)
+// ---------------------------------------------------------------------------
+
 enum UserRole {
   ADMIN
   RECEPTIONIST
@@ -139,57 +143,430 @@ enum DiscountType {
   FIXED
 }
 
-model User {
-  id           String   @id @default(cuid())
-  fullName     String
-  email        String   @unique
-  phone        String?
-  passwordHash String
-  role         UserRole
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+// ---------------------------------------------------------------------------
+// Multi-Tenant SaaS Enums
+// ---------------------------------------------------------------------------
 
-  openedSessions   DiningSession[]      @relation("SessionOpenedBy")
-  closedSessions   DiningSession[]      @relation("SessionClosedBy")
-  createdOrders    RestaurantOrder[]    @relation("OrderCreatedBy")
-  createdKots      KitchenOrderTicket[] @relation("KotCreatedBy")
-  updatedKots      KitchenOrderTicket[] @relation("KotUpdatedBy")
-  createdBookings  Booking[]            @relation("BookingCreatedBy")
-  checkedInStays   GuestStay[]          @relation("StayCheckedInBy")
-  checkedOutStays  GuestStay[]          @relation("StayCheckedOutBy")
-  addedRoomCharges RoomCharge[]         @relation("RoomChargeAddedBy")
-  issuedInvoices   Invoice[]            @relation("InvoiceIssuedBy")
-  receivedPayments Payment[]            @relation("PaymentReceivedBy")
-  reservations     TableReservation[]   @relation("ReservationCreatedBy")
-  auditLogs        AuditLog[]
+enum BusinessType {
+  RESTAURANT
+  HOTEL
+  BOTH
+}
+
+enum OrganizationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum RoleKey {
+  BUSINESS_OWNER
+  BUSINESS_MANAGER
+  RECEPTIONIST
+  WAITER
+  KITCHEN_STAFF
+  CASHIER
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum VerificationTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum SubscriptionPlanCode {
+  FREE_TRIAL
+  BASIC
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+// ---------------------------------------------------------------------------
+// Multi-Tenant Identity, Organization, RBAC & Subscription Models
+// ---------------------------------------------------------------------------
+
+model Organization {
+  id              String             @id @default(cuid())
+  name            String
+  slug            String             @unique
+  businessType    BusinessType       @default(BOTH)
+  email           String
+  phone           String
+  address         String
+  status          OrganizationStatus @default(PENDING)
+  rejectionReason String?
+  approvedAt      DateTime?
+  approvedById    String?
+  suspendedAt     DateTime?
+  suspendedReason String?
+  ownerId         String?
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  owner      User? @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  approvedBy User? @relation("OrganizationApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  branches          Branch[]
+  memberships       Membership[]
+  invitations       Invitation[]
+  subscriptions     Subscription[]
+  authSessions      AuthSession[]
+  auditLogs         AuditLog[]
+  restaurantTables  RestaurantTable[]
+  tableReservations TableReservation[]
+  diningSessions    DiningSession[]
+  menuCategories    MenuCategory[]
+  menuItems         MenuItem[]
+  restaurantOrders  RestaurantOrder[]
+  kitchenTickets    KitchenOrderTicket[]
+  rooms             Room[]
+  guests            Guest[]
+  bookings          Booking[]
+  guestStays        GuestStay[]
+  roomCharges       RoomCharge[]
+  invoices          Invoice[]
+  payments          Payment[]
+  taxConfigurations TaxConfiguration[]
+  discounts         Discount[]
+  appSettings       AppSetting[]
+
+  @@index([status, businessType])
+  @@index([email])
+  @@index([ownerId])
+  @@map("organizations")
+}
+
+model Branch {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  phone          String?
+  address        String?
+  isDefault      Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  membershipBranches MembershipBranch[]
+  invitationBranches InvitationBranch[]
+  authSessions       AuthSession[]
+  auditLogs          AuditLog[]
+  restaurantTables   RestaurantTable[]
+  tableReservations  TableReservation[]
+  diningSessions     DiningSession[]
+  restaurantOrders   RestaurantOrder[]
+  kitchenTickets     KitchenOrderTicket[]
+  rooms              Room[]
+  bookings           Booking[]
+  guestStays         GuestStay[]
+  roomCharges        RoomCharge[]
+  invoices           Invoice[]
+  payments           Payment[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@map("branches")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  key         RoleKey  @unique
+  name        String
+  description String?
+  isSystem    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  memberships Membership[]
+  invitations Invitation[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  module      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Membership {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  roleId         String
+  allBranches    Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  joinedAt       DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role               @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  branches     MembershipBranch[]
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, isActive])
+  @@index([userId, isActive])
+  @@index([roleId])
+  @@map("memberships")
+}
+
+model MembershipBranch {
+  membershipId String
+  branchId     String
+  createdAt    DateTime @default(now())
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, branchId])
+  @@index([branchId])
+  @@map("membership_branches")
+}
+
+model Invitation {
+  id             String           @id @default(cuid())
+  organizationId String
+  roleId         String
+  invitedById    String
+  acceptedById   String?
+  email          String
+  fullName       String
+  tokenHash      String           @unique
+  allBranches    Boolean          @default(false)
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role               @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  invitedBy    User               @relation("InvitationInvitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
+  acceptedBy   User?              @relation("InvitationAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+  branches     InvitationBranch[]
+
+  @@index([organizationId, status])
+  @@index([email, status])
+  @@map("invitations")
+}
+
+model InvitationBranch {
+  invitationId String
+  branchId     String
+
+  invitation Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([invitationId, branchId])
+  @@index([branchId])
+  @@map("invitation_branches")
+}
+
+model AuthSession {
+  id                   String    @id @default(cuid())
+  userId               String
+  tokenHash            String    @unique
+  activeOrganizationId String?
+  activeBranchId       String?
+  mfaVerified          Boolean   @default(false)
+  ipAddress            String?
+  userAgent            String?
+  expiresAt            DateTime
+  revokedAt            DateTime?
+  lastUsedAt           DateTime  @default(now())
+  createdAt            DateTime  @default(now())
+
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganization Organization? @relation(fields: [activeOrganizationId], references: [id], onDelete: SetNull)
+  activeBranch       Branch?       @relation(fields: [activeBranchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model VerificationToken {
+  id        String                @id @default(cuid())
+  userId    String
+  type      VerificationTokenType
+  tokenHash String                @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime              @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+  @@map("verification_tokens")
+}
+
+model SubscriptionPlan {
+  id           String               @id @default(cuid())
+  code         SubscriptionPlanCode @unique
+  name         String
+  description  String?
+  monthlyPrice Decimal              @default(0) @db.Decimal(10, 2)
+  maxBranches  Int                  @default(1)
+  maxStaff     Int                  @default(10)
+  maxTables    Int                  @default(25)
+  maxRooms     Int                  @default(20)
+  features     Json?
+  isActive     Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id             String             @id @default(cuid())
+  organizationId String
+  planId         String
+  status         SubscriptionStatus @default(TRIALING)
+  startDate      DateTime           @default(now())
+  trialEndsAt    DateTime?
+  endDate        DateTime?
+  cancelledAt    DateTime?
+  notes          String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status])
+  @@index([planId])
+  @@map("subscriptions")
+}
+
+// ---------------------------------------------------------------------------
+// User Identity Model (extended for multi-tenancy, OAuth, verification & MFA)
+// ---------------------------------------------------------------------------
+
+model User {
+  id              String    @id @default(cuid())
+  fullName        String
+  email           String    @unique
+  phone           String?
+  passwordHash    String?
+  role            UserRole  @default(WAITER)
+  isPlatformAdmin Boolean   @default(false)
+  emailVerified   Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  googleId        String?   @unique
+  avatarUrl       String?
+  mfaEnabled      Boolean   @default(false)
+  mfaSecretEnc    String?
+  tokenVersion    Int       @default(0)
+  lastLoginAt     DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  ownedOrganizations    Organization[]       @relation("OrganizationOwner")
+  approvedOrganizations Organization[]       @relation("OrganizationApprovedBy")
+  memberships           Membership[]
+  sentInvitations       Invitation[]         @relation("InvitationInvitedBy")
+  acceptedInvitations   Invitation[]         @relation("InvitationAcceptedBy")
+  authSessions          AuthSession[]
+  verificationTokens    VerificationToken[]
+  openedSessions        DiningSession[]      @relation("SessionOpenedBy")
+  closedSessions        DiningSession[]      @relation("SessionClosedBy")
+  createdOrders         RestaurantOrder[]    @relation("OrderCreatedBy")
+  createdKots           KitchenOrderTicket[] @relation("KotCreatedBy")
+  updatedKots           KitchenOrderTicket[] @relation("KotUpdatedBy")
+  createdBookings       Booking[]            @relation("BookingCreatedBy")
+  checkedInStays        GuestStay[]          @relation("StayCheckedInBy")
+  checkedOutStays       GuestStay[]          @relation("StayCheckedOutBy")
+  addedRoomCharges      RoomCharge[]         @relation("RoomChargeAddedBy")
+  issuedInvoices        Invoice[]            @relation("InvoiceIssuedBy")
+  receivedPayments      Payment[]            @relation("PaymentReceivedBy")
+  reservations          TableReservation[]   @relation("ReservationCreatedBy")
+  auditLogs             AuditLog[]
 
   @@index([role, isActive])
+  @@index([isPlatformAdmin, isActive])
   @@map("users")
 }
 
-model RestaurantTable {
-  id          String      @id @default(cuid())
-  tableNumber String      @unique
-  capacity    Int
-  section     String      @default("Main Dining")
-  positionX   Int         @default(0)
-  positionY   Int         @default(0)
-  status      TableStatus @default(AVAILABLE)
-  isActive    Boolean     @default(true)
-  notes       String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+// ---------------------------------------------------------------------------
+// Restaurant Operational Models (Tenant + Branch Scoped)
+// ---------------------------------------------------------------------------
 
+model RestaurantTable {
+  id             String      @id @default(cuid())
+  organizationId String
+  branchId       String
+  tableNumber    String
+  capacity       Int
+  section        String      @default("Main Dining")
+  positionX      Int         @default(0)
+  positionY      Int         @default(0)
+  status         TableStatus @default(AVAILABLE)
+  isActive       Boolean     @default(true)
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
   sessions     DiningSession[]
   reservations TableReservation[]
 
-  @@index([status, isActive])
+  @@unique([branchId, tableNumber])
+  @@index([organizationId, branchId, status, isActive])
   @@map("restaurant_tables")
 }
 
 model TableReservation {
   id              String                 @id @default(cuid())
+  organizationId  String
+  branchId        String
   tableId         String
   guestName       String
   phone           String
@@ -202,76 +579,91 @@ model TableReservation {
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
 
-  table     RestaurantTable @relation(fields: [tableId], references: [id])
-  createdBy User            @relation("ReservationCreatedBy", fields: [createdById], references: [id])
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  table        RestaurantTable @relation(fields: [tableId], references: [id])
+  createdBy    User            @relation("ReservationCreatedBy", fields: [createdById], references: [id])
 
+  @@index([organizationId, branchId, status])
   @@index([tableId, reservedFor, status])
   @@map("table_reservations")
 }
 
 model DiningSession {
-  id          String              @id @default(cuid())
-  tableId     String
-  openedById  String
-  closedById  String?
-  status      DiningSessionStatus @default(OPEN)
-  guestCount  Int                 @default(1)
-  notes       String?
-  startedAt   DateTime            @default(now())
-  endedAt     DateTime?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  id             String              @id @default(cuid())
+  organizationId String
+  branchId       String
+  tableId        String
+  openedById     String
+  closedById     String?
+  status         DiningSessionStatus @default(OPEN)
+  guestCount     Int                 @default(1)
+  notes          String?
+  startedAt      DateTime            @default(now())
+  endedAt        DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
 
-  table    RestaurantTable   @relation(fields: [tableId], references: [id])
-  openedBy User              @relation("SessionOpenedBy", fields: [openedById], references: [id])
-  closedBy User?             @relation("SessionClosedBy", fields: [closedById], references: [id])
-  orders   RestaurantOrder[]
-  invoice  Invoice?
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  table        RestaurantTable   @relation(fields: [tableId], references: [id])
+  openedBy     User              @relation("SessionOpenedBy", fields: [openedById], references: [id])
+  closedBy     User?             @relation("SessionClosedBy", fields: [closedById], references: [id])
+  orders       RestaurantOrder[]
+  invoice      Invoice?
 
+  @@index([organizationId, branchId, status])
   @@index([tableId, status])
   @@index([startedAt])
   @@map("dining_sessions")
 }
 
 model MenuCategory {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  description String?
-  sortOrder   Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  sortOrder      Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  items MenuItem[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  items        MenuItem[]
 
-  @@index([isActive, sortOrder])
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive, sortOrder])
   @@map("menu_categories")
 }
 
 model MenuItem {
-  id          String   @id @default(cuid())
-  categoryId  String
-  name        String
-  description String?
-  price       Decimal  @db.Decimal(10, 2)
-  isAvailable Boolean  @default(true)
-  isActive    Boolean  @default(true)
-  isVeg       Boolean  @default(true)
-  imageUrl    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  organizationId String
+  categoryId     String
+  name           String
+  description    String?
+  price          Decimal  @db.Decimal(10, 2)
+  isAvailable    Boolean  @default(true)
+  isActive       Boolean  @default(true)
+  isVeg          Boolean  @default(true)
+  imageUrl       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  category   MenuCategory @relation(fields: [categoryId], references: [id])
-  orderItems OrderItem[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category     MenuCategory @relation(fields: [categoryId], references: [id])
+  orderItems   OrderItem[]
 
-  @@index([categoryId, isActive, isAvailable])
-  @@index([name])
+  @@index([organizationId, categoryId, isActive, isAvailable])
+  @@index([organizationId, name])
   @@map("menu_items")
 }
 
 model RestaurantOrder {
   id              String      @id @default(cuid())
-  orderNumber     String      @unique
+  organizationId  String
+  branchId        String
+  orderNumber     String
   type            OrderType   @default(DINE_IN)
   diningSessionId String?
   guestStayId     String?
@@ -279,16 +671,21 @@ model RestaurantOrder {
   status          OrderStatus @default(OPEN)
   notes           String?
   subtotal        Decimal     @default(0) @db.Decimal(12, 2)
-  idempotencyKey  String?     @unique
+  idempotencyKey  String?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch        Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
   diningSession DiningSession?       @relation(fields: [diningSessionId], references: [id])
   guestStay     GuestStay?           @relation(fields: [guestStayId], references: [id])
   createdBy     User                 @relation("OrderCreatedBy", fields: [createdById], references: [id])
   items         OrderItem[]
   kots          KitchenOrderTicket[]
 
+  @@unique([organizationId, orderNumber])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, status])
   @@index([diningSessionId, status])
   @@index([guestStayId, status])
   @@index([type, createdAt])
@@ -319,25 +716,31 @@ model OrderItem {
 
 model KitchenOrderTicket {
   id                  String    @id @default(cuid())
-  kotNumber           String    @unique
+  organizationId      String
+  branchId            String
+  kotNumber           String
   orderId             String
   orderType           OrderType
   tableNumberSnapshot String?
   roomNumberSnapshot  String?
   status              KotStatus @default(PENDING)
   instructions        String?
-  idempotencyKey      String?   @unique
+  idempotencyKey      String?
   createdById         String
   updatedById         String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  order     RestaurantOrder          @relation(fields: [orderId], references: [id])
-  createdBy User                     @relation("KotCreatedBy", fields: [createdById], references: [id])
-  updatedBy User?                    @relation("KotUpdatedBy", fields: [updatedById], references: [id])
-  items     KitchenOrderTicketItem[]
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch                   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  order        RestaurantOrder          @relation(fields: [orderId], references: [id])
+  createdBy    User                     @relation("KotCreatedBy", fields: [createdById], references: [id])
+  updatedBy    User?                    @relation("KotUpdatedBy", fields: [updatedById], references: [id])
+  items        KitchenOrderTicketItem[]
 
-  @@index([status, createdAt])
+  @@unique([organizationId, kotNumber])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, status, createdAt])
   @@index([orderId])
   @@map("kitchen_order_tickets")
 }
@@ -357,51 +760,64 @@ model KitchenOrderTicketItem {
   @@map("kitchen_order_ticket_items")
 }
 
+// ---------------------------------------------------------------------------
+// Lodging & Hospitality Models (Tenant + Branch Scoped)
+// ---------------------------------------------------------------------------
+
 model Room {
-  id            String       @id @default(cuid())
-  roomNumber    String       @unique
-  floor         Int
-  category      RoomCategory
-  capacity      Int
-  nightlyTariff Decimal      @db.Decimal(10, 2)
-  description   String?
-  status        RoomStatus   @default(VACANT)
-  isActive      Boolean      @default(true)
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id             String       @id @default(cuid())
+  organizationId String
+  branchId       String
+  roomNumber     String
+  floor          Int
+  category       RoomCategory
+  capacity       Int
+  nightlyTariff  Decimal      @db.Decimal(10, 2)
+  description    String?
+  status         RoomStatus   @default(VACANT)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
-  bookings Booking[]
-  stays    GuestStay[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  bookings     Booking[]
+  stays        GuestStay[]
 
-  @@index([floor, category, status])
-  @@index([isActive])
+  @@unique([branchId, roomNumber])
+  @@index([organizationId, branchId, floor, category, status])
+  @@index([organizationId, isActive])
   @@map("rooms")
 }
 
 model Guest {
-  id            String      @id @default(cuid())
-  fullName      String
-  phone         String
-  email         String?
-  idProofType   IdProofType
-  idProofNumber String
-  address       String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  id             String      @id @default(cuid())
+  organizationId String
+  fullName       String
+  phone          String
+  email          String?
+  idProofType    IdProofType
+  idProofNumber  String
+  address        String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
-  bookings Booking[]
-  stays    GuestStay[]
-  invoices Invoice[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bookings     Booking[]
+  stays        GuestStay[]
+  invoices     Invoice[]
 
-  @@index([phone])
-  @@index([fullName])
-  @@unique([idProofType, idProofNumber])
+  @@unique([organizationId, idProofType, idProofNumber])
+  @@index([organizationId, phone])
+  @@index([organizationId, fullName])
   @@map("guests")
 }
 
 model Booking {
   id                String        @id @default(cuid())
-  bookingNumber     String        @unique
+  organizationId    String
+  branchId          String
+  bookingNumber     String
   guestId           String
   roomId            String?
   requestedCategory RoomCategory
@@ -416,20 +832,25 @@ model Booking {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  guest     Guest      @relation(fields: [guestId], references: [id])
-  room      Room?      @relation(fields: [roomId], references: [id])
-  createdBy User       @relation("BookingCreatedBy", fields: [createdById], references: [id])
-  stay      GuestStay?
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  guest        Guest        @relation(fields: [guestId], references: [id])
+  room         Room?        @relation(fields: [roomId], references: [id])
+  createdBy    User         @relation("BookingCreatedBy", fields: [createdById], references: [id])
+  stay         GuestStay?
 
+  @@unique([organizationId, bookingNumber])
+  @@index([organizationId, branchId, status, checkInDate])
   @@index([roomId, checkInDate, checkOutDate, status])
   @@index([guestId, status])
-  @@index([status, checkInDate])
   @@map("bookings")
 }
 
 model GuestStay {
   id                    String     @id @default(cuid())
-  stayNumber            String     @unique
+  organizationId        String
+  branchId              String
+  stayNumber            String
   bookingId             String?    @unique
   guestId               String
   roomId                String
@@ -445,6 +866,8 @@ model GuestStay {
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
 
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch            Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   booking           Booking?          @relation(fields: [bookingId], references: [id])
   guest             Guest             @relation(fields: [guestId], references: [id])
   room              Room              @relation(fields: [roomId], references: [id])
@@ -454,6 +877,8 @@ model GuestStay {
   roomCharges       RoomCharge[]
   invoice           Invoice?
 
+  @@unique([organizationId, stayNumber])
+  @@index([organizationId, branchId, status])
   @@index([roomId, status])
   @@index([guestId, status])
   @@index([status, checkInAt])
@@ -461,26 +886,37 @@ model GuestStay {
 }
 
 model RoomCharge {
-  id          String   @id @default(cuid())
-  guestStayId String
-  category    String   @default("OTHER")
-  description String
-  quantity    Int      @default(1)
-  unitPrice   Decimal  @db.Decimal(10, 2)
-  amount      Decimal  @db.Decimal(12, 2)
-  addedById   String
-  createdAt   DateTime @default(now())
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  guestStayId    String
+  category       String   @default("OTHER")
+  description    String
+  quantity       Int      @default(1)
+  unitPrice      Decimal  @db.Decimal(10, 2)
+  amount         Decimal  @db.Decimal(12, 2)
+  addedById      String
+  createdAt      DateTime @default(now())
 
-  guestStay GuestStay @relation(fields: [guestStayId], references: [id])
-  addedBy   User      @relation("RoomChargeAddedBy", fields: [addedById], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  guestStay    GuestStay    @relation(fields: [guestStayId], references: [id])
+  addedBy      User         @relation("RoomChargeAddedBy", fields: [addedById], references: [id])
 
+  @@index([organizationId, branchId])
   @@index([guestStayId])
   @@map("room_charges")
 }
 
+// ---------------------------------------------------------------------------
+// Billing, Payments, Tax, Discount, Settings & Audit Models
+// ---------------------------------------------------------------------------
+
 model Invoice {
   id                   String        @id @default(cuid())
-  invoiceNumber        String        @unique
+  organizationId       String
+  branchId             String
+  invoiceNumber        String
   invoiceType          InvoiceType
   diningSessionId      String?       @unique
   guestStayId          String?       @unique
@@ -506,6 +942,8 @@ model Invoice {
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch        Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
   diningSession DiningSession? @relation(fields: [diningSessionId], references: [id])
   guestStay     GuestStay?     @relation(fields: [guestStayId], references: [id])
   guest         Guest?         @relation(fields: [guestId], references: [id])
@@ -513,7 +951,8 @@ model Invoice {
   items         InvoiceItem[]
   payments      Payment[]
 
-  @@index([invoiceType, status, createdAt])
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId, branchId, invoiceType, status, createdAt])
   @@index([guestId])
   @@map("invoices")
 }
@@ -539,44 +978,56 @@ model InvoiceItem {
 
 model Payment {
   id              String        @id @default(cuid())
-  paymentNumber   String        @unique
+  organizationId  String
+  branchId        String
+  paymentNumber   String
   invoiceId       String
   amount          Decimal       @db.Decimal(12, 2)
   method          PaymentMethod
   referenceNumber String?
   status          PaymentStatus @default(COMPLETED)
-  idempotencyKey  String?       @unique
+  idempotencyKey  String?
   paidAt          DateTime      @default(now())
   receivedById    String
   notes           String?
   createdAt       DateTime      @default(now())
 
-  invoice    Invoice @relation(fields: [invoiceId], references: [id])
-  receivedBy User    @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id])
+  receivedBy   User         @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
 
+  @@unique([organizationId, paymentNumber])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, branchId, method, paidAt])
   @@index([invoiceId, status])
-  @@index([method, paidAt])
   @@map("payments")
 }
 
 model TaxConfiguration {
-  id          String       @id @default(cuid())
-  name        String       @unique
-  rate        Decimal      @db.Decimal(5, 2)
-  appliesTo   TaxAppliesTo @default(ALL)
-  isDefault   Boolean      @default(false)
-  isActive    Boolean      @default(true)
-  description String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  rate           Decimal      @db.Decimal(5, 2)
+  appliesTo      TaxAppliesTo @default(ALL)
+  isDefault      Boolean      @default(false)
+  isActive       Boolean      @default(true)
+  description    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, name])
+  @@index([organizationId, appliesTo, isActive])
   @@map("tax_configurations")
 }
 
 model Discount {
   id             String       @id @default(cuid())
+  organizationId String
   name           String
-  code           String?      @unique
+  code           String?
   type           DiscountType
   value          Decimal      @db.Decimal(10, 2)
   maxAmount      Decimal?     @db.Decimal(10, 2)
@@ -588,31 +1039,45 @@ model Discount {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
   @@map("discounts")
 }
 
 model AppSetting {
-  id          String   @id @default(cuid())
-  key         String   @unique
-  value       String
-  description String?
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  value          String
+  description    String?
+  updatedAt      DateTime @updatedAt
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
   @@map("app_settings")
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String?
-  action     String
-  entityType String
-  entityId   String?
-  metadata   Json?
-  ipAddress  String?
-  createdAt  DateTime @default(now())
+  id             String   @id @default(cuid())
+  organizationId String?
+  branchId       String?
+  userId         String?
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       Json?
+  ipAddress      String?
+  createdAt      DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([organizationId, createdAt])
   @@index([entityType, entityId])
   @@index([userId, createdAt])
   @@map("audit_logs")

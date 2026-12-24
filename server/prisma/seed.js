@@ -1,57 +1,214 @@
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
-import { PrismaClient, UserRole, RoomCategory } from '@prisma/client';
+import {
+  PrismaClient,
+  UserRole,
+  RoleKey,
+  RoomCategory,
+  BusinessType,
+  OrganizationStatus,
+  SubscriptionPlanCode,
+  SubscriptionStatus,
+} from '@prisma/client';
+import { seedRbacAndPlans } from './seedRbac.js';
 
 dotenv.config();
 
 const prisma = new PrismaClient();
-
 const SALT_ROUNDS = 12;
 
-async function seedUsers() {
+const DEFAULT_ORG_ID = 'org_staydine_default';
+const DEFAULT_BRANCH_ID = 'br_staydine_main';
+
+async function seedDefaultOrgAndBranch() {
+  const organization = await prisma.organization.upsert({
+    where: { id: DEFAULT_ORG_ID },
+    update: {},
+    create: {
+      id: DEFAULT_ORG_ID,
+      name: 'StayDine Boutique Hotel & Kitchen',
+      slug: 'staydine-default',
+      businessType: BusinessType.BOTH,
+      email: process.env.SEED_ADMIN_EMAIL || 'admin@staydine.local',
+      phone: '+91-9000000001',
+      address: 'Main Hospitality Campus',
+      status: OrganizationStatus.APPROVED,
+      approvedAt: new Date(),
+      isActive: true,
+    },
+  });
+
+  const branch = await prisma.branch.upsert({
+    where: { id: DEFAULT_BRANCH_ID },
+    update: {},
+    create: {
+      id: DEFAULT_BRANCH_ID,
+      organizationId: organization.id,
+      name: 'Main Branch',
+      code: 'MAIN',
+      phone: '+91-9000000001',
+      address: 'Main Hospitality Campus',
+      isDefault: true,
+      isActive: true,
+    },
+  });
+
+  console.log('[seed] Default organization & main branch ensured');
+  return { organization, branch };
+}
+
+async function seedSubscription(organizationId, planMap) {
+  const existing = await prisma.subscription.findFirst({
+    where: { organizationId },
+  });
+
+  if (!existing) {
+    const proPlanId = planMap.get(SubscriptionPlanCode.PROFESSIONAL);
+    await prisma.subscription.create({
+      data: {
+        organizationId,
+        planId: proPlanId,
+        status: SubscriptionStatus.ACTIVE,
+        notes: 'Default organization seeded subscription',
+      },
+    });
+  }
+  console.log('[seed] Organization subscription ensured');
+}
+
+async function seedUsersAndMemberships(organizationId, branchId, roleMap) {
   const users = [
     {
       fullName: 'StayDine Admin',
       email: process.env.SEED_ADMIN_EMAIL || 'admin@staydine.local',
       phone: '+91-9000000001',
       password: process.env.SEED_ADMIN_PASSWORD || 'Admin@123',
-      role: UserRole.ADMIN,
+      legacyRole: UserRole.ADMIN,
+      roleKey: RoleKey.BUSINESS_OWNER,
+      allBranches: true,
     },
     {
       fullName: 'Priya Sharma (Reception)',
       email: process.env.SEED_MANAGER_EMAIL || 'reception@staydine.local',
       phone: '+91-9000000002',
       password: process.env.SEED_MANAGER_PASSWORD || 'Manager@123',
-      role: UserRole.RECEPTIONIST,
+      legacyRole: UserRole.RECEPTIONIST,
+      roleKey: RoleKey.RECEPTIONIST,
+      allBranches: false,
     },
     {
       fullName: 'Rohan Verma (Steward)',
       email: process.env.SEED_WAITER_EMAIL || 'waiter@staydine.local',
       phone: '+91-9000000003',
       password: process.env.SEED_WAITER_PASSWORD || 'Waiter@123',
-      role: UserRole.WAITER,
+      legacyRole: UserRole.WAITER,
+      roleKey: RoleKey.WAITER,
+      allBranches: false,
     },
   ];
 
-  for (const user of users) {
-    const existing = await prisma.user.findUnique({ where: { email: user.email } });
-    if (!existing) {
-      const passwordHash = await bcrypt.hash(user.password, SALT_ROUNDS);
-      await prisma.user.create({
+  let ownerUserId = null;
+
+  for (const userDef of users) {
+    let user = await prisma.user.findUnique({ where: { email: userDef.email } });
+    if (!user) {
+      const passwordHash = await bcrypt.hash(userDef.password, SALT_ROUNDS);
+      user = await prisma.user.create({
         data: {
-          fullName: user.fullName,
-          email: user.email,
-          phone: user.phone,
+          fullName: userDef.fullName,
+          email: userDef.email,
+          phone: userDef.phone,
           passwordHash,
-          role: user.role,
+          role: userDef.legacyRole,
+          emailVerified: true,
+          emailVerifiedAt: new Date(),
         },
       });
+    } else if (!user.emailVerified) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerified: true, emailVerifiedAt: new Date() },
+      });
     }
+
+    if (userDef.roleKey === RoleKey.BUSINESS_OWNER) {
+      ownerUserId = user.id;
+    }
+
+    const roleId = roleMap.get(userDef.roleKey);
+    const membership = await prisma.membership.upsert({
+      where: {
+        userId_organizationId: {
+          userId: user.id,
+          organizationId,
+        },
+      },
+      update: {},
+      create: {
+        userId: user.id,
+        organizationId,
+        roleId,
+        allBranches: userDef.allBranches,
+        isActive: true,
+      },
+    });
+
+    await prisma.membershipBranch.upsert({
+      where: {
+        membershipId_branchId: {
+          membershipId: membership.id,
+          branchId,
+        },
+      },
+      update: {},
+      create: {
+        membershipId: membership.id,
+        branchId,
+      },
+    });
   }
-  console.log('[seed] Users seeded');
+
+  // Ensure any other pre-existing users in the default org also have memberships
+  const allUsers = await prisma.user.findMany({
+    where: { isPlatformAdmin: false },
+    select: { id: true, role: true },
+  });
+  for (const u of allUsers) {
+    const existingMem = await prisma.membership.findUnique({
+      where: { userId_organizationId: { userId: u.id, organizationId } },
+    });
+    if (existingMem) continue;
+    const mappedRole =
+      u.role === UserRole.ADMIN
+        ? RoleKey.BUSINESS_OWNER
+        : u.role === UserRole.RECEPTIONIST
+        ? RoleKey.RECEPTIONIST
+        : RoleKey.WAITER;
+    const mem = await prisma.membership.create({
+      data: {
+        userId: u.id,
+        organizationId,
+        roleId: roleMap.get(mappedRole),
+        allBranches: mappedRole === RoleKey.BUSINESS_OWNER,
+        isActive: true,
+      },
+    });
+    await prisma.membershipBranch.create({
+      data: { membershipId: mem.id, branchId },
+    });
+  }
+
+  if (ownerUserId) {
+    await prisma.organization.update({
+      where: { id: organizationId },
+      data: { ownerId: ownerUserId },
+    });
+  }
+
+  console.log('[seed] Users & RBAC memberships seeded');
 }
 
-async function seedTables() {
+async function seedTables(organizationId, branchId) {
   const tables = Array.from({ length: 15 }, (_, index) => {
     const num = index + 1;
     const section = num <= 6 ? 'Main Dining' : num <= 11 ? 'Terrace' : 'Private Lounge';
@@ -60,6 +217,8 @@ async function seedTables() {
     const row = Math.floor(index / 5);
 
     return {
+      organizationId,
+      branchId,
       tableNumber: `T${num}`,
       capacity,
       section,
@@ -70,7 +229,12 @@ async function seedTables() {
 
   for (const table of tables) {
     await prisma.restaurantTable.upsert({
-      where: { tableNumber: table.tableNumber },
+      where: {
+        branchId_tableNumber: {
+          branchId,
+          tableNumber: table.tableNumber,
+        },
+      },
       update: {},
       create: table,
     });
@@ -78,34 +242,40 @@ async function seedTables() {
   console.log('[seed] Restaurant tables T1–T15 seeded');
 }
 
-async function seedRooms() {
+async function seedRooms(organizationId, branchId) {
   const rooms = [
-    // Floor 1 - Standard
     { roomNumber: '101', floor: 1, category: RoomCategory.STANDARD, capacity: 2, nightlyTariff: '2800.00', description: 'Cozy Standard room with garden view and queen bed.' },
     { roomNumber: '102', floor: 1, category: RoomCategory.STANDARD, capacity: 2, nightlyTariff: '2800.00', description: 'Standard queen room with workspace and high-speed Wi-Fi.' },
     { roomNumber: '103', floor: 1, category: RoomCategory.STANDARD, capacity: 2, nightlyTariff: '2950.00', description: 'Standard twin room ideal for business travelers.' },
     { roomNumber: '104', floor: 1, category: RoomCategory.STANDARD, capacity: 3, nightlyTariff: '3200.00', description: 'Spacious Standard room with extra daybed.' },
-    // Floor 2 - Deluxe
     { roomNumber: '201', floor: 2, category: RoomCategory.DELUXE, capacity: 2, nightlyTariff: '4500.00', description: 'Deluxe king room with balcony and artisanal decor.' },
     { roomNumber: '202', floor: 2, category: RoomCategory.DELUXE, capacity: 2, nightlyTariff: '4500.00', description: 'Deluxe king room with courtyard view and rain shower.' },
     { roomNumber: '203', floor: 2, category: RoomCategory.DELUXE, capacity: 3, nightlyTariff: '4900.00', description: 'Corner Deluxe room with lounge seating and coffee bar.' },
     { roomNumber: '204', floor: 2, category: RoomCategory.DELUXE, capacity: 4, nightlyTariff: '5400.00', description: 'Family Deluxe room with two queen beds.' },
-    // Floor 3 - Suite
     { roomNumber: '301', floor: 3, category: RoomCategory.SUITE, capacity: 3, nightlyTariff: '7800.00', description: 'Signature StayDine Suite with separate living area and soaking tub.' },
     { roomNumber: '302', floor: 3, category: RoomCategory.SUITE, capacity: 4, nightlyTariff: '8500.00', description: 'Grand Terrace Suite with private dining alcove and panoramic view.' },
   ];
 
   for (const room of rooms) {
     await prisma.room.upsert({
-      where: { roomNumber: room.roomNumber },
+      where: {
+        branchId_roomNumber: {
+          branchId,
+          roomNumber: room.roomNumber,
+        },
+      },
       update: {},
-      create: room,
+      create: {
+        ...room,
+        organizationId,
+        branchId,
+      },
     });
   }
   console.log('[seed] Rooms seeded');
 }
 
-async function seedMenu() {
+async function seedMenu(organizationId) {
   const categories = [
     {
       name: 'Starters',
@@ -161,18 +331,29 @@ async function seedMenu() {
 
   for (const cat of categories) {
     const category = await prisma.menuCategory.upsert({
-      where: { name: cat.name },
+      where: {
+        organizationId_name: {
+          organizationId,
+          name: cat.name,
+        },
+      },
       update: { description: cat.description, sortOrder: cat.sortOrder },
-      create: { name: cat.name, description: cat.description, sortOrder: cat.sortOrder },
+      create: {
+        organizationId,
+        name: cat.name,
+        description: cat.description,
+        sortOrder: cat.sortOrder,
+      },
     });
 
     for (const item of cat.items) {
       const existing = await prisma.menuItem.findFirst({
-        where: { name: item.name, categoryId: category.id },
+        where: { organizationId, name: item.name, categoryId: category.id },
       });
       if (!existing) {
         await prisma.menuItem.create({
           data: {
+            organizationId,
             categoryId: category.id,
             name: item.name,
             description: item.description,
@@ -186,7 +367,7 @@ async function seedMenu() {
   console.log('[seed] Menu categories and items seeded');
 }
 
-async function seedConfig() {
+async function seedConfig(organizationId) {
   const taxes = [
     {
       name: 'Restaurant GST (5%)',
@@ -206,9 +387,9 @@ async function seedConfig() {
 
   for (const tax of taxes) {
     await prisma.taxConfiguration.upsert({
-      where: { name: tax.name },
+      where: { organizationId_name: { organizationId, name: tax.name } },
       update: {},
-      create: tax,
+      create: { ...tax, organizationId },
     });
   }
 
@@ -221,21 +402,27 @@ async function seedConfig() {
 
   for (const setting of settings) {
     await prisma.appSetting.upsert({
-      where: { key: setting.key },
+      where: { organizationId_key: { organizationId, key: setting.key } },
       update: {},
-      create: setting,
+      create: { ...setting, organizationId },
     });
   }
   console.log('[seed] Tax configurations and app settings seeded');
 }
 
 async function main() {
-  await seedUsers();
-  await seedTables();
-  await seedRooms();
-  await seedMenu();
-  await seedConfig();
-  console.log('[seed] StayDine seed completed successfully.');
+  const { roleMap, planMap } = await seedRbacAndPlans(prisma);
+  console.log('[seed] RBAC roles, permissions, and subscription plans seeded');
+
+  const { organization, branch } = await seedDefaultOrgAndBranch();
+  await seedSubscription(organization.id, planMap);
+  await seedUsersAndMemberships(organization.id, branch.id, roleMap);
+  await seedTables(organization.id, branch.id);
+  await seedRooms(organization.id, branch.id);
+  await seedMenu(organization.id);
+  await seedConfig(organization.id);
+
+  console.log('[seed] StayDine multi-tenant seed completed successfully.');
 }
 
 main()
