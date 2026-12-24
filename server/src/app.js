@@ -9,6 +9,7 @@ import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 import { csrfProtection } from './middleware/csrfMiddleware.js';
 import { sendSuccess } from './utils/apiResponse.js';
 import authRoutes from './routes/authRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 import tableRoutes from './routes/tableRoutes.js';
 import menuRoutes from './routes/menuRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
@@ -61,6 +62,7 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
+app.use('/api/public', publicRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/tables', tableRoutes);
 app.use('/api/menu', menuRoutes);

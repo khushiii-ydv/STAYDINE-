@@ -395,6 +395,16 @@ export function Login() {
                     <div ref={googleBtnRef} className="flex justify-center" />
                   </div>
                 )}
+
+                <p className="mt-6 text-center text-xs text-espresso-muted">
+                  New hotel or restaurant?{' '}
+                  <Link
+                    to="/register-business"
+                    className="font-semibold text-terracotta hover:underline"
+                  >
+                    Register Your Business
+                  </Link>
+                </p>
               </>
             )}
           </div>

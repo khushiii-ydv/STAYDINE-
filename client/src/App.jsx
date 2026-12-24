@@ -7,6 +7,8 @@ import { ForgotPassword } from './pages/auth/ForgotPassword.jsx';
 import { ResetPassword } from './pages/auth/ResetPassword.jsx';
 import { VerifyEmail } from './pages/auth/VerifyEmail.jsx';
 import { SecuritySettings } from './pages/auth/SecuritySettings.jsx';
+import { RegisterBusiness } from './pages/auth/RegisterBusiness.jsx';
+import { RegistrationStatus } from './pages/auth/RegistrationStatus.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
 import { Tables } from './pages/restaurant/Tables.jsx';
 import { TableDetails } from './pages/restaurant/TableDetails.jsx';
@@ -39,6 +41,15 @@ function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/register-business" element={<RegisterBusiness />} />
+          <Route
+            path="/registration-status"
+            element={
+              <ProtectedRoute allowPendingOrg>
+                <RegistrationStatus />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
