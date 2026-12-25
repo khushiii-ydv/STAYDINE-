@@ -11,6 +11,8 @@ import {
   AlertCircle,
   Loader2,
   ArrowLeft,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { onboardingService } from '../../services/onboardingService.js';
@@ -41,6 +43,8 @@ const BUSINESS_TYPES = [
 export function RegisterBusiness() {
   const [serverError, setServerError] = useState('');
   const [registered, setRegistered] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const {
     register,
@@ -260,12 +264,22 @@ export function RegisterBusiness() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-espresso">Password</label>
-                <input
-                  type="password"
-                  className="sd-input"
-                  placeholder="Min 8 characters"
-                  {...register('password')}
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    className="sd-input pr-10"
+                    placeholder="Min 8 characters"
+                    {...register('password')}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-espresso-muted transition-colors hover:text-espresso"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {errors.password && (
                   <p className="mt-1 text-xs text-status-occupied">{errors.password.message}</p>
                 )}
@@ -274,12 +288,26 @@ export function RegisterBusiness() {
                 <label className="mb-1.5 block text-sm font-medium text-espresso">
                   Confirm Password
                 </label>
-                <input
-                  type="password"
-                  className="sd-input"
-                  placeholder="Repeat password"
-                  {...register('confirmPassword')}
-                />
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    className="sd-input pr-10"
+                    placeholder="Repeat password"
+                    {...register('confirmPassword')}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-espresso-muted transition-colors hover:text-espresso"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
                 {errors.confirmPassword && (
                   <p className="mt-1 text-xs text-status-occupied">
                     {errors.confirmPassword.message}
