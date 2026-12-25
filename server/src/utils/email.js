@@ -40,7 +40,7 @@ export const sendEmail = async ({ to, subject, text, html, devActionUrl = null }
     return { delivered: false, devLogged: env.NODE_ENV !== 'production' };
   }
 
-  await mailer.sendMail({
+  const info = await mailer.sendMail({
     from: env.EMAIL_FROM,
     to,
     subject,
@@ -48,5 +48,9 @@ export const sendEmail = async ({ to, subject, text, html, devActionUrl = null }
     html: html || undefined,
   });
 
-  return { delivered: true, devLogged: false };
+  if (env.NODE_ENV !== 'production') {
+    console.log(`[email:smtp] Delivered "${subject}" to ${to} (id=${info.messageId})`);
+  }
+
+  return { delivered: true, devLogged: false, messageId: info.messageId };
 };

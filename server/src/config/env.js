@@ -18,6 +18,7 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
   EMAIL_FROM: process.env.EMAIL_FROM || 'StayDine <no-reply@staydine.local>',
+  SEED_SUPER_ADMIN_EMAIL: (process.env.SEED_SUPER_ADMIN_EMAIL || '').trim().toLowerCase(),
 };
 
 export const validateEnv = () => {

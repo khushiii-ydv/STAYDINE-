@@ -10,6 +10,7 @@ import { prisma } from '../config/database.js';
 import { AppError } from '../utils/apiResponse.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { sendEmail } from '../utils/email.js';
+import { env } from '../config/env.js';
 import { createAndSendVerificationToken } from './authService.js';
 
 const SALT_ROUNDS = 12;
@@ -199,19 +200,56 @@ export const registerBusiness = async (data, ipAddress) => {
     console.warn('[onboarding] Failed to send verification email:', err.message);
   });
 
-  // Notify Platform Super Admin(s)
+  // Notify Platform Super Admin(s) (with env fallback if none provisioned yet)
   const superAdmins = await prisma.user.findMany({
     where: { isPlatformAdmin: true, isActive: true },
     select: { email: true, fullName: true },
   });
 
-  for (const admin of superAdmins) {
-    sendEmail({
+  const reviewUrl = `${env.CLIENT_URL}/platform/organizations/${created.organization.id}`;
+  const adminRecipients =
+    superAdmins.length > 0
+      ? superAdmins
+      : env.SEED_SUPER_ADMIN_EMAIL
+      ? [{ email: env.SEED_SUPER_ADMIN_EMAIL, fullName: 'Platform Admin' }]
+      : [];
+
+  if (adminRecipients.length === 0) {
+    console.warn(
+      '[onboarding] No Platform Super Admin found to notify about new registration:',
+      created.organization.name
+    );
+  }
+
+  for (const admin of adminRecipients) {
+    await sendEmail({
       to: admin.email,
       subject: `New StayDine Business Registration: ${created.organization.name}`,
-      text: `Hello ${admin.fullName}, ${created.owner.fullName} registered "${created.organization.name}" (${created.organization.businessType}). Review and approve it in the Platform Admin Dashboard.`,
-    }).catch(() => {});
+      text: `Hello ${admin.fullName}, ${created.owner.fullName} (${created.owner.email}) registered "${created.organization.name}" (${created.organization.businessType}). Review and approve it here: ${reviewUrl}`,
+      html: `<p>Hello ${admin.fullName},</p><p><strong>${created.owner.fullName}</strong> (${created.owner.email}) has registered a new business on StayDine:</p><ul><li><strong>Business:</strong> ${created.organization.name}</li><li><strong>Type:</strong> ${created.organization.businessType}</li><li><strong>Status:</strong> PENDING</li></ul><p><a href="${reviewUrl}">Review &amp; Approve in Platform Admin Dashboard</a></p>`,
+      devActionUrl: reviewUrl,
+    }).catch((err) => {
+      console.error(
+        `[onboarding] Failed to send admin registration alert to ${admin.email}:`,
+        err.message
+      );
+    });
   }
+
+  // Send owner a clear registration-received email explaining approval status
+  const statusUrl = `${env.CLIENT_URL}/registration-status`;
+  await sendEmail({
+    to: created.owner.email,
+    subject: `StayDine registration received: ${created.organization.name} (Pending Approval)`,
+    text: `Hello ${created.owner.fullName}, we received your registration for "${created.organization.name}". Please verify your email address. Your application is currently PENDING Platform Admin approval — you will receive another email once it is approved. Check status: ${statusUrl}`,
+    html: `<p>Hello ${created.owner.fullName},</p><p>We received your registration for <strong>${created.organization.name}</strong>.</p><p>Please verify your email address using the verification email we sent separately. Your business status is currently <strong>PENDING</strong> review by a StayDine Platform Admin.</p><p>You will receive an approval email as soon as your workspace is activated.</p><p><a href="${statusUrl}">Check Registration Status</a></p>`,
+    devActionUrl: statusUrl,
+  }).catch((err) => {
+    console.error(
+      `[onboarding] Failed to send registration confirmation to ${created.owner.email}:`,
+      err.message
+    );
+  });
 
   return {
     organization: {

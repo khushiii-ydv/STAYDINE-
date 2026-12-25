@@ -9,6 +9,7 @@ import { prisma } from '../config/database.js';
 import { AppError } from '../utils/apiResponse.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { sendEmail } from '../utils/email.js';
+import { env } from '../config/env.js';
 import { provisionOrganizationDefaults, slugifyBusinessName } from './onboardingService.js';
 
 const SALT_ROUNDS = 12;
@@ -240,11 +241,19 @@ export const approveOrganization = async ({ organizationId, adminUserId, ipAddre
   });
 
   if (existing.owner?.email) {
-    sendEmail({
+    const loginUrl = `${env.CLIENT_URL}/login`;
+    await sendEmail({
       to: existing.owner.email,
       subject: `Your StayDine business "${existing.name}" has been approved!`,
-      text: `Hello ${existing.owner.fullName}, great news! "${existing.name}" is now approved on StayDine. Sign in to start managing your operations.`,
-    }).catch(() => {});
+      text: `Hello ${existing.owner.fullName}, great news! "${existing.name}" is now approved on StayDine. Sign in here to start managing your operations: ${loginUrl}`,
+      html: `<p>Hello ${existing.owner.fullName},</p><p>Great news! Your business <strong>${existing.name}</strong> has been approved on StayDine.</p><p><a href="${loginUrl}">Sign in to your StayDine Dashboard</a></p>`,
+      devActionUrl: loginUrl,
+    }).catch((err) => {
+      console.error(
+        `[platform] Failed to send approval email to ${existing.owner.email}:`,
+        err.message
+      );
+    });
   }
 
   return updated;
@@ -277,11 +286,17 @@ export const rejectOrganization = async ({ organizationId, reason, adminUserId, 
   });
 
   if (existing.owner?.email) {
-    sendEmail({
+    await sendEmail({
       to: existing.owner.email,
       subject: `Update on your StayDine registration: ${existing.name}`,
       text: `Hello ${existing.owner.fullName}, your registration for "${existing.name}" could not be approved. Reason: ${reason}`,
-    }).catch(() => {});
+      html: `<p>Hello ${existing.owner.fullName},</p><p>Your registration for <strong>${existing.name}</strong> could not be approved at this time.</p><p><strong>Reason:</strong> ${reason}</p>`,
+    }).catch((err) => {
+      console.error(
+        `[platform] Failed to send rejection email to ${existing.owner.email}:`,
+        err.message
+      );
+    });
   }
 
   return updated;
